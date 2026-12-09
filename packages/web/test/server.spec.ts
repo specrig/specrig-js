@@ -205,6 +205,21 @@ perWorker.describe.serial("one server for the worker", () => {
   })
 })
 
+const withLibrary = harness({
+  root,
+  service: "shop",
+  backends: { api: { origin: "https://api.shop.test", serverEnv: "API_URL" } },
+  assets: { cdn: { origin: "https://cdn.shop.test", files: { "/library.js": { type: "text/javascript", body: "the fake" } } } },
+  surface: { client: "HttpClient" },
+  server: { command: "node server.mjs" },
+}).test
+
+withLibrary("the server is answered an asset's file as the page is", async ({ page }) => {
+  await page.goto("/library")
+
+  await expect(page.getByRole("paragraph")).toHaveText("the fake")
+})
+
 test("a server without the preload cannot serve a worker", () => {
   expect(() => shop({ scope: "worker", preload: false })).toThrow("cannot serve a worker")
 })

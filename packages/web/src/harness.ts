@@ -3,7 +3,7 @@ import path from "node:path"
 import { type BrowserContext, expect } from "@playwright/test"
 import { createBdd, test as base } from "playwright-bdd"
 import { Backend } from "./backend.js"
-import { type Config, resolve, runtimeScript } from "./config.js"
+import { type Config, fileOf, resolve, runtimeScript } from "./config.js"
 import { Contract } from "./contract.js"
 import { caseTitle } from "./flows.js"
 import { overlap, type Route, route, spell, takes } from "./routes.js"
@@ -94,7 +94,7 @@ export function harness<const C extends Config>(config: C) {
     }
   }
   const pages = new Set(Object.values(config.pages ?? {}).map((page) => page.origin))
-  const assets = new Map(Object.values(config.assets ?? {}).map((asset) => [asset.origin, asset.live]))
+  const assets = new Map(Object.values(config.assets ?? {}).map((asset) => [asset.origin, asset]))
   const script = runtimeScript(config)
   const features = resolve(config, config.features ?? "tests/feature")
 
@@ -230,10 +230,16 @@ export function harness<const C extends Config>(config: C) {
           } else if (pages.has(url.origin)) {
             edges.visited.push(url)
             await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>stand-in</title>" })
-          } else if (assets.get(url.origin)) {
-            await route.continue()
           } else if (assets.has(url.origin)) {
-            await route.fulfill({ status: 204 })
+            const asset = assets.get(url.origin)!
+            const file = fileOf(asset, route.request().method(), url)
+            if (file) {
+              await route.fulfill({ contentType: file.type, body: file.body })
+            } else if (asset.live) {
+              await route.continue()
+            } else {
+              await route.fulfill({ status: 204 })
+            }
           } else {
             outside.push(`${route.request().method()} ${url.href}`)
             await route.abort()
@@ -245,7 +251,7 @@ export function harness<const C extends Config>(config: C) {
           const asHttp = new URL(url.href.replace(/^ws/, "http"))
           const origin = asHttp.origin
           const stand = owner(asHttp, "WS")
-          if (origin === app || assets.get(origin)) {
+          if (origin === app || assets.get(origin)?.live) {
             ws.connectToServer()
           } else if (stand && stand !== "unserved") {
             stand.connect({

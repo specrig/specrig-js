@@ -22,6 +22,12 @@ export type PageConfig = {
   serverEnv?: string | string[]
 }
 
+export type AssetConfig = {
+  origin: string
+  live?: boolean
+  files?: Record<string, { type: string; body: string }>
+}
+
 export type ServerConfig = {
   command: string
   build?: string
@@ -46,12 +52,14 @@ export type Config = {
   }
   backends: Record<string, BackendConfig>
   pages?: Record<string, PageConfig>
-  assets?: Record<string, { origin: string; live?: boolean }>
+  assets?: Record<string, AssetConfig>
   surface: { client: string; tsconfig?: string; sources?: string }
   server?: ServerConfig
   boot?: (backends: Record<string, Backend>) => void
   settle?: { ignore?: string[] }
 }
+
+export const fileOf = (asset: AssetConfig, method: string, url: URL) => (method === "GET" ? asset.files?.[url.pathname] : undefined)
 
 const reserved = ["visited", "trace"]
 

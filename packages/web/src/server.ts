@@ -7,7 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { Backend } from "./backend.js"
-import { buildEnv, type Config, type ServerConfig, serverEnv } from "./config.js"
+import { type AssetConfig, buildEnv, type Config, fileOf, type ServerConfig, serverEnv } from "./config.js"
 import { layout } from "./layout.js"
 import type { Trace } from "./trace.js"
 
@@ -15,7 +15,7 @@ export type Stands = {
   tag: string
   byName: Map<string, Backend>
   owner: (url: URL, method: string) => Backend | "unserved" | undefined
-  assets: Map<string, boolean | undefined>
+  assets: Map<string, AssetConfig>
   outside: string[]
   trace: Trace
 }
@@ -178,11 +178,17 @@ function proxyServer(tenancy: Tenancy): http.Server {
       })
       return
     }
-    if (loopback(url.hostname) || stands.assets.get(url.origin)) {
+    const asset = stands.assets.get(url.origin)
+    const file = asset && fileOf(asset, request.method ?? "GET", url)
+    if (file) {
+      response.writeHead(200, { "content-type": file.type }).end(file.body)
+      return
+    }
+    if (loopback(url.hostname) || asset?.live) {
       await forward(request, url, body, response)
       return
     }
-    if (stands.assets.has(url.origin)) {
+    if (asset) {
       response.writeHead(204).end()
       return
     }
@@ -362,7 +368,7 @@ export class AppServer {
       SPECRIG_CONTROL: controlAddress,
       SPECRIG_PROXY: proxyUrl,
       SPECRIG_TOKEN: token,
-      SPECRIG_PASS: JSON.stringify([...tenancy.idle.assets].filter(([, live]) => live).map(([origin]) => origin)),
+      SPECRIG_PASS: JSON.stringify([...tenancy.idle.assets].filter(([, asset]) => asset.live && !asset.files).map(([origin]) => origin)),
       HTTP_PROXY: proxyUrl,
       HTTPS_PROXY: proxyUrl,
       http_proxy: proxyUrl,

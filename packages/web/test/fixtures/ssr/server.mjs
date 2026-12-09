@@ -73,6 +73,7 @@ const pages = {
     await new Promise((done) => http.get(`${api}/live`, { headers: upgrade }).on("upgrade", done).on("error", done).on("response", done))
     return "<p>tried</p>"
   },
+  "/library": async () => `<p>${await (await fetch("https://cdn.shop.test/library.js")).text()}</p>`,
   "/elsewhere": async () => {
     await fetch("https://elsewhere.example/x").catch(() => {})
     return "<p>done</p>"

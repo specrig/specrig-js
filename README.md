@@ -220,7 +220,7 @@ export default defineConfig({
 |---|---|
 | `backends` | origins stood in for; `field` or `env` is the setting that points the app at one, `routes` what one takes of an origin it shares |
 | `pages` | origins the app sends its users to; a navigation there is recorded in `edges.visited` and answered with an empty page |
-| `assets` | origins the app loads images or scripts from; answered empty, or with `live: true` by the origin itself, and the run then needs the network |
+| `assets` | origins the app loads images or scripts from; answered from `files` (`{ "/path": { type, body } }`) where a path has one, the rest empty, or with `live: true` by the origin itself, and the run then needs the network; nothing they are asked is recorded |
 | `runtime` | the script the harness serves at `path` as `window.<global>`: the fields that point at stand-ins, and the constants |
 | `build` | the constants the build is given, beside the variables that point at stand-ins |
 | `surface` | the class through which the app sends its requests; `tsconfig` and `sources` if not `tsconfig.app.json` and `src` |
@@ -230,10 +230,12 @@ export default defineConfig({
 
 **A third-party script** — a captcha, a payment form, a map — is an origin the
 app loads code from, and the harness knows no vendor's code. The app's platform
-writes a fake of what the app calls of it, and the origin answers it as a
-backend with no contract: the fake is a reply of `text/javascript`, declared in
-`boot`, so that every case has it. What the fake hands the app, a token say, is
-what a case then finds in what reached the app's own backend.
+writes a fake of what the app calls of it, and the origin answers it as an
+asset's file, so that every case has it and the flows hold only what the app
+sends. What the fake hands the app, a token say, is what a case then finds in
+what reached the app's own backend. A vendor whose own requests a case reads —
+a payment form's API, say — stays a backend with no contract, its replies
+declared in `boot`.
 
 ## Settings: at runtime or at build
 

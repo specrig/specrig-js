@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { expect, test } from "@playwright/test"
 import { installClock } from "../src/server-clock.js"
 
@@ -109,4 +110,25 @@ test("the clock's date reads as the native one does", () => {
   expect(new own.Date(2026, 2, 1).getFullYear()).toBe(2026)
   expect(new own.Date()).toBeInstanceOf(Date)
   expect(typeof (own.Date as unknown as () => string)()).toBe("string")
+})
+
+test("a timer runs in the context it was armed in", async () => {
+  const { own, clock } = scope()
+  const requests = new AsyncLocalStorage<string>()
+  const seen: (string | undefined)[] = []
+  requests.run("first", () => own.setTimeout(() => seen.push(requests.getStore()), 100))
+
+  await clock.runFor(100)
+
+  expect(seen).toEqual(["first"])
+})
+
+test("a reset clock runs with the real time again", async () => {
+  const { own, clock } = scope()
+  await clock.pauseAt(Date.parse("2030-01-01T00:00:00Z"))
+
+  clock.reset()
+  await sleep(30)
+
+  expect(Math.abs(own.Date.now() - Date.now())).toBeLessThan(50)
 })

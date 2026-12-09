@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import path from "node:path"
 import { type BrowserContext, expect } from "@playwright/test"
 import { createBdd, test as base } from "playwright-bdd"
@@ -6,8 +7,10 @@ import { type Config, resolve, runtimeScript } from "./config.js"
 import { Contract } from "./contract.js"
 import { caseTitle } from "./flows.js"
 import { overlap, type Route, route, spell, takes } from "./routes.js"
-import { AppServer, built, type Stands } from "./server.js"
+import { AppServer, built, type Stands, tagHeader, Tenancy } from "./server.js"
 import { Trace } from "./trace.js"
+
+type Shared = { tenancy: Tenancy; server: () => Promise<AppServer> }
 
 export type Edges<C extends Config> = { [K in keyof C["backends"]]: Backend } & { visited: URL[]; trace: Trace }
 
@@ -95,47 +98,97 @@ export function harness<const C extends Config>(config: C) {
   const script = runtimeScript(config)
   const features = resolve(config, config.features ?? "tests/feature")
 
+  const stands = (): Stands => {
+    const trace = new Trace({ ignore: config.settle?.ignore })
+    const byName = new Map(
+      backends.map((b) => {
+        const routes = routesOf.get(b.name)
+        return [b.name, new Backend(trace, b.check, routes && { name: b.name, routes })]
+      }),
+    )
+    const owner = (url: URL, method: string): Backend | "unserved" | undefined => {
+      const group = byOrigin.get(url.origin)
+      if (!group) {
+        return undefined
+      }
+      // A preflight names no route of its own: any backend of the origin answers it.
+      if (group.length === 1 || method === "OPTIONS") {
+        return byName.get(group[0].name)
+      }
+      const taker = group.find((b) => routesOf.get(b.name)!.some((r) => takes(r, method, url.pathname)))
+      return taker ? byName.get(taker.name) : "unserved"
+    }
+    config.boot?.(Object.fromEntries(byName))
+    return { tag: randomUUID(), byName, owner, assets, outside: [], trace }
+  }
+  const shared = config.server?.scope === "worker"
+  if (shared && config.server?.preload === false) {
+    throw new Error("harness config: a server without the preload cannot tell one test's requests from another's, so it cannot serve a worker")
+  }
+
   // The first test of a run may wait for the build, which no test's own timeout is meant to cover.
   const starting = (config.server?.timeout ?? 30_000) + 10_000 + (config.server?.build ? 30 * 60_000 : 0)
   type Fixtures = { edges: Edges<C>; specrigStands: Stands; specrigServer: AppServer | undefined }
-  const test = base.extend<Fixtures>({
+  type WorkerFixtures = { specrigShared: Shared | undefined }
+  const test = base.extend<Fixtures, WorkerFixtures>({
     // What a service worker fetches for the page, context.route never sees: it would reach past the stand-ins.
     serviceWorkers: async ({}, use) => {
       await use("block")
     },
     specrigStands: async ({}, use) => {
-      const trace = new Trace({ ignore: config.settle?.ignore })
-      const byName = new Map(
-        backends.map((b) => {
-          const routes = routesOf.get(b.name)
-          return [b.name, new Backend(trace, b.check, routes && { name: b.name, routes })]
-        }),
-      )
-      const owner = (url: URL, method: string): Backend | "unserved" | undefined => {
-        const group = byOrigin.get(url.origin)
-        if (!group) {
-          return undefined
-        }
-        // A preflight names no route of its own: any backend of the origin answers it.
-        if (group.length === 1 || method === "OPTIONS") {
-          return byName.get(group[0].name)
-        }
-        const taker = group.find((b) => routesOf.get(b.name)!.some((r) => takes(r, method, url.pathname)))
-        return taker ? byName.get(taker.name) : "unserved"
-      }
-      config.boot?.(Object.fromEntries(byName))
-      await use({ byName, owner, assets, outside: [], trace })
+      await use(stands())
     },
-    specrigServer: [
-      async ({ specrigStands }, use, testInfo) => {
-        if (!config.server) {
+    specrigShared: [
+      async ({}, use) => {
+        if (!shared) {
           await use(undefined)
           return
         }
         await built(config)
-        const server = await AppServer.start(config, specrigStands)
-        await use(server)
-        const ended = await server.stop()
+        const tenancy = new Tenancy(stands())
+        let server: AppServer | undefined
+        const serving = async () => {
+          if (!server || server.ending) {
+            await server?.stop()
+            server = await AppServer.start(config, tenancy)
+          }
+          return server
+        }
+        await use({ tenancy, server: serving })
+        await server?.stop()
+        const idle = tenancy.idle
+        const untaken = [
+          ...tenancy.late,
+          ...idle.outside,
+          ...[...idle.byName].flatMap(([name, b]) => [...b.unanswered, ...b.violations].map((note) => `${name}: ${note}`)),
+        ]
+        if (untaken.length > 0) {
+          throw new Error(`what the app's server sent outside its tests:\n${untaken.join("\n")}`)
+        }
+      },
+      { scope: "worker", timeout: starting },
+    ],
+    specrigServer: [
+      async ({ specrigStands, specrigShared }, use, testInfo) => {
+        if (!config.server) {
+          await use(undefined)
+          return
+        }
+        let server: AppServer
+        let ended: string | undefined
+        if (specrigShared) {
+          server = await specrigShared.server()
+          specrigShared.tenancy.enter(specrigStands)
+          await use(server)
+          await specrigShared.tenancy.leave(specrigStands, testInfo.titlePath.slice(1).join(" › "))
+          await server.clock("reset", undefined)
+          ended = server.ending
+        } else {
+          await built(config)
+          server = await AppServer.start(config, new Tenancy(specrigStands))
+          await use(server)
+          ended = await server.stop()
+        }
         if (testInfo.status !== testInfo.expectedStatus || ended) {
           await testInfo.attach("app-server.log", { body: server.log, contentType: "text/plain" })
         }
@@ -164,6 +217,8 @@ export function harness<const C extends Config>(config: C) {
           if (url.origin === app) {
             if (script && url.pathname === config.runtime?.path) {
               await route.fulfill({ contentType: "application/javascript", body: script })
+            } else if (shared) {
+              await route.continue({ headers: { ...(await route.request().allHeaders()), [tagHeader]: specrigStands.tag } })
             } else {
               await route.continue()
             }

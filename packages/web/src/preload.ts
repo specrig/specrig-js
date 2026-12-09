@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import http from "node:http"
 import https from "node:https"
 import module from "node:module"
@@ -8,6 +9,7 @@ import { installClock, type ServerClock } from "./server-clock.js"
 const control = process.env.SPECRIG_CONTROL
 const proxy = process.env.SPECRIG_PROXY
 const token = process.env.SPECRIG_TOKEN
+const tag = "x-specrig-test"
 
 type Message = { type: "clock"; id: number; method: string; value?: number }
 
@@ -71,6 +73,9 @@ function start(control: string, proxy: URL, token: string): void {
   let clock: ServerClock | undefined
   let queue = Promise.resolve()
   const tick = async (method: string, value?: number) => {
+    if (method === "reset") {
+      return clock?.reset()
+    }
     if (!clock) {
       const installed = installClock(globalThis)
       clock = installed.clock
@@ -111,6 +116,12 @@ function start(control: string, proxy: URL, token: string): void {
     }
   })
 
+  const tests = new AsyncLocalStorage<string>()
+  const tagged = (headers: Record<string, string>): Record<string, string> => {
+    const test = tests.getStore()
+    return test === undefined ? headers : { ...headers, [tag]: test }
+  }
+
   for (const server of [http.Server, https.Server]) {
     const listen = server.prototype.listen
     server.prototype.listen = function (this: net.Server, ...args: unknown[]) {
@@ -120,6 +131,15 @@ function start(control: string, proxy: URL, token: string): void {
           send({ type: "listen", address: address.address, port: address.port })
         }
       })
+      const emit = this.emit as (this: net.Server, event: string | symbol, ...rest: unknown[]) => boolean
+      this.emit = function (this: net.Server, event: string | symbol, ...rest: unknown[]) {
+        const test = event === "request" ? (rest[0] as http.IncomingMessage).headers[tag] : undefined
+        if (typeof test !== "string") {
+          return emit.call(this, event, ...rest)
+        }
+        delete (rest[0] as http.IncomingMessage).headers[tag]
+        return tests.run(test, () => emit.call(this, event, ...rest))
+      } as typeof this.emit
       return (listen as (...a: unknown[]) => net.Server).apply(this, args)
     } as typeof listen
   }
@@ -143,7 +163,7 @@ function start(control: string, proxy: URL, token: string): void {
         hostname: proxy.hostname,
         port: proxy.port,
         path: `${url.pathname}${url.search}`,
-        headers: { ...flatHeaders(options.headers), "x-specrig-target": url.href },
+        headers: tagged({ ...flatHeaders(options.headers), "x-specrig-target": url.href }),
         agent: false,
         timeout: options.timeout as number | undefined,
         signal: options.signal as AbortSignal | undefined,
@@ -168,7 +188,9 @@ function start(control: string, proxy: URL, token: string): void {
   }
   const through = async (request: Request, url: URL): Promise<Response> => {
     const headers = new Headers(request.headers)
-    headers.set("x-specrig-target", url.href)
+    for (const [name, value] of Object.entries(tagged({ "x-specrig-target": url.href }))) {
+      headers.set(name, value)
+    }
     const body = request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer()
     const response = await nativeFetch(new URL(`${url.pathname}${url.search}`, proxy), {
       method: request.method,

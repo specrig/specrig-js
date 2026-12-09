@@ -12,11 +12,60 @@ import { layout } from "./layout.js"
 import type { Trace } from "./trace.js"
 
 export type Stands = {
+  tag: string
   byName: Map<string, Backend>
   owner: (url: URL, method: string) => Backend | "unserved" | undefined
   assets: Map<string, boolean | undefined>
   outside: string[]
   trace: Trace
+}
+
+export const tagHeader = "x-specrig-test"
+
+export class Tenancy {
+  readonly late: string[] = []
+  private readonly live = new Map<string, Stands>()
+  private readonly gone = new Map<string, string>()
+  private readonly flying = new Map<Stands, number>()
+  private current?: Stands
+
+  constructor(readonly idle: Stands) {}
+
+  enter(stands: Stands): void {
+    this.live.set(stands.tag, stands)
+    this.current = stands
+  }
+
+  async leave(stands: Stands, title: string): Promise<void> {
+    const deadline = Date.now() + 5000
+    while ((this.flying.get(stands) ?? 0) > 0 && Date.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 10))
+    }
+    this.live.delete(stands.tag)
+    this.gone.set(stands.tag, title)
+    this.current = undefined
+  }
+
+  get running(): Stands {
+    return this.current ?? this.idle
+  }
+
+  of(tag: string | undefined): Stands | { after: string } {
+    const own = tag === undefined ? undefined : this.live.get(tag)
+    const ended = tag === undefined ? undefined : this.gone.get(tag)
+    if (own) {
+      return own
+    }
+    return ended === undefined ? this.running : { after: ended }
+  }
+
+  started(stands: Stands): void {
+    this.flying.set(stands, (this.flying.get(stands) ?? 0) + 1)
+  }
+
+  finished(stands: Stands): void {
+    this.flying.set(stands, (this.flying.get(stands) ?? 1) - 1)
+  }
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -62,7 +111,7 @@ async function freePort(): Promise<number> {
   return port
 }
 
-const hopByHop = ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "x-specrig-target", "host", "content-length"]
+const hopByHop = ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "x-specrig-target", tagHeader, "host", "content-length"]
 
 async function forward(request: http.IncomingMessage, url: URL, body: Buffer, response: http.ServerResponse): Promise<void> {
   const headers = Object.fromEntries(
@@ -78,7 +127,7 @@ async function forward(request: http.IncomingMessage, url: URL, body: Buffer, re
   }
 }
 
-function proxyServer(stands: Stands): http.Server {
+function proxyServer(tenancy: Tenancy): http.Server {
   const tunnels = new WeakSet<net.Socket>()
   const server = http.createServer(async (request, response) => {
     const tunneled = tunnels.has(request.socket) && request.headers.host ? `http://${request.headers.host}${request.url}` : undefined
@@ -88,6 +137,14 @@ function proxyServer(stands: Stands): http.Server {
       return
     }
     const url = new URL(raw)
+    const tag = request.headers[tagHeader]
+    const tenant = tenancy.of(typeof tag === "string" ? tag : undefined)
+    if ("after" in tenant) {
+      tenancy.late.push(`${request.method} ${url.href} (from the app's server, for "${tenant.after}", after it ended)`)
+      response.writeHead(502).end()
+      return
+    }
+    const stands = tenant
     const body = await collect(request)
     const stand = stands.owner(url, request.method ?? "GET")
     if (stand === "unserved") {
@@ -99,9 +156,11 @@ function proxyServer(stands: Stands): http.Server {
       const ticket = {}
       let gaveUp = false
       stands.trace.serverStarted(ticket)
+      tenancy.started(stands)
       response.on("close", () => {
         gaveUp = !response.writableFinished
         stands.trace.serverFinished(ticket)
+        tenancy.finished(stands)
       })
       await stand.take({
         method: request.method ?? "GET",
@@ -130,14 +189,15 @@ function proxyServer(stands: Stands): http.Server {
     stands.outside.push(`${request.method} ${url.href} (from the app's server)`)
     response.writeHead(502).end()
   })
+  const outside = (note: string) => tenancy.running.outside.push(note)
   server.on("upgrade", (request: http.IncomingMessage, socket: net.Socket) => {
     const target = request.headers["x-specrig-target"] ?? request.url
-    stands.outside.push(`WS ${target} (from the app's server: a socket the server opens is not stood in for)`)
+    outside(`WS ${target} (from the app's server: a socket the server opens is not stood in for)`)
     socket.destroy()
   })
   server.on("connect", (request: http.IncomingMessage, socket: net.Socket, head: Buffer) => {
     if (request.url?.endsWith(":443")) {
-      stands.outside.push(
+      outside(
         `CONNECT ${request.url} (from the app's server, through its proxy: a stand-in reached that way needs an http:// origin)`,
       )
       socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n")
@@ -284,11 +344,11 @@ export class AppServer {
     })
   }
 
-  static async start(config: Config, stands: Stands): Promise<AppServer> {
+  static async start(config: Config, tenancy: Tenancy): Promise<AppServer> {
     const server = config.server as ServerConfig
     const token = randomUUID()
     const control = new Control(token)
-    const proxy = proxyServer(stands)
+    const proxy = proxyServer(tenancy)
     const proxyUrl = `http://127.0.0.1:${await listening(proxy)}`
     const controlAddress = `127.0.0.1:${await listening(control.server)}`
     const withPreload = server.preload !== false
@@ -302,7 +362,7 @@ export class AppServer {
       SPECRIG_CONTROL: controlAddress,
       SPECRIG_PROXY: proxyUrl,
       SPECRIG_TOKEN: token,
-      SPECRIG_PASS: JSON.stringify([...stands.assets].filter(([, live]) => live).map(([origin]) => origin)),
+      SPECRIG_PASS: JSON.stringify([...tenancy.idle.assets].filter(([, live]) => live).map(([origin]) => origin)),
       HTTP_PROXY: proxyUrl,
       HTTPS_PROXY: proxyUrl,
       http_proxy: proxyUrl,
@@ -352,6 +412,10 @@ export class AppServer {
     return this.output.toString()
   }
 
+  get ending(): string | undefined {
+    return this.ended && `the app's server ${this.ended} during the test\n${this.output.tail()}`
+  }
+
   async clock(method: string, value: number | undefined): Promise<void> {
     if (!this.ended) {
       await this.control.command(method, value)
@@ -359,8 +423,8 @@ export class AppServer {
   }
 
   async stop(): Promise<string | undefined> {
-    const ended = this.ended
-    if (!ended) {
+    const ending = this.ending
+    if (!this.ended) {
       signal(this.child, "SIGTERM")
       if ((await Promise.race([this.exited, later(3000)])) === "late") {
         signal(this.child, "SIGKILL")
@@ -370,7 +434,7 @@ export class AppServer {
     this.proxy.closeAllConnections()
     this.proxy.close()
     this.control.close()
-    return ended && `the app's server ${ended} during the test\n${this.output.tail()}`
+    return ending
   }
 }
 

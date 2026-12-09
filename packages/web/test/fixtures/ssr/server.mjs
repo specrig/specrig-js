@@ -92,6 +92,11 @@ const pages = {
   "/state": async () => `<p>${fired ? "fired" : "waiting"}</p>`,
   "/today": async () => `<time>${new Date().toISOString().slice(0, 10)}</time>`,
   "/booted": async () => `<p>${booted?.name}</p>`,
+  "/pid": async () => `<p>${process.pid}</p>`,
+  "/later": async () => {
+    setTimeout(() => fetch(`${api}/items`).catch(() => {}), 300)
+    return "<p>later</p>"
+  },
   "/built": async () => `<p>${readFileSync(process.env.BUILD_OUT, "utf8")}</p>`,
 }
 

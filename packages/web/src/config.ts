@@ -29,6 +29,7 @@ export type ServerConfig = {
   port?: number
   preload?: boolean
   timeout?: number
+  scope?: "test" | "worker"
 }
 
 export type Config = {

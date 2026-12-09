@@ -1,10 +1,14 @@
 import { spawnSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect } from "@playwright/test"
+import { expect, test } from "@playwright/test"
+import { Backend } from "../src/backend.js"
 import type { Config, ServerConfig } from "../src/config.js"
 import { harness } from "../src/harness.js"
+import { AppServer, type Stands, tagHeader, Tenancy } from "../src/server.js"
+import { Trace } from "../src/trace.js"
 
 const root = path.join(import.meta.dirname, "fixtures", "ssr")
 
@@ -168,6 +172,66 @@ withoutPreload("a server that tunnels plain http through the proxy is answered t
   await page.goto("/tunneled")
 
   await expect(page.getByRole("listitem")).toHaveText(["Tea", "Coffee"])
+})
+
+const perWorker = shop({ scope: "worker" })
+
+perWorker.describe.serial("one server for the worker", () => {
+  let pid: string | null = null
+
+  perWorker("a test is served by the worker's server", async ({ page, edges }) => {
+    edges.api.reply("GET", "/items", 200, tea)
+    await page.clock.setFixedTime(new Date("2026-03-01T10:00:00Z"))
+
+    await page.goto("/")
+    await expect(page.getByRole("listitem")).toHaveText(["Tea", "Coffee"])
+    await page.goto("/pid")
+    pid = await page.getByRole("paragraph").textContent()
+  })
+
+  perWorker("the next test of the worker is served by the same server, from its own stand-ins", async ({ page, edges }) => {
+    edges.api.reply("GET", "/items", 200, [{ name: "Juice" }])
+
+    await page.goto("/")
+    await expect(page.getByRole("listitem")).toHaveText(["Juice"])
+    await page.goto("/pid")
+    await expect(page.getByRole("paragraph")).toHaveText(pid!)
+  })
+
+  perWorker("the time a test fixed is not the next test's", async ({ page }) => {
+    await page.goto("/today")
+
+    await expect(page.locator("time")).toHaveText(new Date().toISOString().slice(0, 10))
+  })
+})
+
+test("a server without the preload cannot serve a worker", () => {
+  expect(() => shop({ scope: "worker", preload: false })).toThrow("cannot serve a worker")
+})
+
+test("what the server sends for a test that ended is not answered by the test running", async () => {
+  const origin = "https://api.shop.test"
+  const stands = (): Stands => {
+    const trace = new Trace()
+    const api = new Backend(trace)
+    return { tag: randomUUID(), byName: new Map([["api", api]]), owner: (url) => (url.origin === origin ? api : undefined), assets: new Map(), outside: [], trace }
+  }
+  const tenancy = new Tenancy(stands())
+  const config: Config = { root, service: "shop", backends: { api: { origin, serverEnv: "API_URL" } }, surface: { client: "HttpClient" }, server: { command: "node server.mjs" } }
+  const server = await AppServer.start(config, tenancy)
+  try {
+    const [first, next] = [stands(), stands()]
+    tenancy.enter(first)
+    await fetch(`${server.url}/later`, { headers: { [tagHeader]: first.tag } })
+    await tenancy.leave(first, "the first test")
+    tenancy.enter(next)
+    next.byName.get("api")!.reply("GET", "/items", 200, tea)
+
+    await expect.poll(() => tenancy.late).toEqual([`GET ${origin}/items (from the app's server, for "the first test", after it ended)`])
+    expect(next.byName.get("api")!.requests("GET", "/items")).toEqual([])
+  } finally {
+    await server.stop()
+  }
 })
 
 // One file for the run, whichever worker builds: the build is done once for all of them.

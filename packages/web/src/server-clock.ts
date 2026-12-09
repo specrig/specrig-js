@@ -1,6 +1,19 @@
+import { AsyncLocalStorage } from "node:async_hooks"
+
 type Callback = (...args: unknown[]) => void
 
-type Timer = { id: number; at: number; delay: number; every?: number; fn: Callback; args: unknown[]; created: number; ref: boolean; handle: Handle }
+type Timer = {
+  id: number
+  at: number
+  delay: number
+  every?: number
+  fn: Callback
+  args: unknown[]
+  created: number
+  ref: boolean
+  handle: Handle
+  context: ReturnType<typeof AsyncLocalStorage.snapshot>
+}
 
 export type Native = {
   setTimeout: typeof setTimeout
@@ -85,7 +98,18 @@ export class ServerClock {
     this.sync()
     const id = this.nextId++
     const handle = new Handle(this, id)
-    this.timers.set(id, { id, at: this.ticks + ms, delay: ms, every: repeat ? ms : undefined, fn, args, created: this.ticks, ref: true, handle })
+    this.timers.set(id, {
+      id,
+      at: this.ticks + ms,
+      delay: ms,
+      every: repeat ? ms : undefined,
+      fn,
+      args,
+      created: this.ticks,
+      ref: true,
+      handle,
+      context: AsyncLocalStorage.snapshot(),
+    })
     this.schedule()
     return handle
   }
@@ -167,6 +191,11 @@ export class ServerClock {
     this.fixed = false
   }
 
+  reset(): void {
+    this.setSystemTime(this.native.Date.now())
+    this.resume()
+  }
+
   private sync(): void {
     if (!this.real) {
       return
@@ -211,7 +240,7 @@ export class ServerClock {
         timer.at += timer.every
       }
       try {
-        timer.fn.apply(timer.handle, timer.args)
+        timer.context(() => timer.fn.apply(timer.handle, timer.args))
       } catch (e) {
         error ??= e
       }

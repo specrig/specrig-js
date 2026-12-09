@@ -290,10 +290,20 @@ export default defineConfig({
 | `server.port` | where it listens, when nothing else can say |
 | `server.preload` | `false` for a server the preload cannot be loaded into |
 | `server.timeout` | how long it may take to listen; 30 s by default |
+| `server.scope` | `"worker"` for one server per worker, serving its tests in turn; `"test"` by default |
 | `serverEnv` | on a backend or a page: the variables of the server's that point at it |
 
 Every test has a server of its own, stopped after it: a cache the server fills
-in one test is not what another reads. The page is given the server's address
+in one test is not what another reads. A server that keeps nothing between
+requests, as one in production serves everyone, can be started once per worker
+with `scope: "worker"`. Then what the server sends while serving a request of a
+test's page is answered by that test's stand-ins, whatever the server awaits or
+arms in between, through the preload, so `preload: false` cannot be used with it.
+What it sends for a test that has ended fails the worker, naming the test; what
+it sends for no request is answered by the test running, and by the stand-ins of
+`boot` between tests. Its clock is set back to the real time after each test.
+A server that ends during a test fails that test, and the next is served by a
+new one. The page is given the server's address
 as `baseURL`, so `playwright.config.ts` has no `webServer`, and imports
 `harness.config.ts` so that its workers build once between them; `init --server`
 writes it so.

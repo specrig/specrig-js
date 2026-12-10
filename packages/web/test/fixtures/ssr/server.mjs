@@ -64,6 +64,7 @@ const list = (items) => `<ul>${items.map((item) => `<li>${item.name}</li>`).join
 
 const pages = {
   "/": async () => list(await (await fetch(`${api}/items`)).json()),
+  "/hydrated": async () => `${list(await (await fetch(`${api}/items`)).json())}<script>fetch("${api}/items")</script>`,
   "/http": async () => list(await viaHttp(`${api}/items`)),
   "/proxied": async () => list(await viaProxy(`${api}/items`)),
   "/tunneled": async () => list(await viaTunnel(`${api}/items`)),

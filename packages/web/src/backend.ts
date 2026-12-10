@@ -8,6 +8,7 @@ export type Query = Record<string, string | string[]>
 export type Headers = Record<string, string>
 
 export type Received = {
+  from: "server" | "page"
   method: string
   path: string
   query: URLSearchParams
@@ -21,6 +22,7 @@ export type Reply = { query: Query; answer: Answer; headers?: Headers }
 export type Fulfilment = { status: number; headers: Headers; json?: unknown; body?: string | Buffer }
 
 export type Exchange = {
+  from: Received["from"]
   method: string
   url: URL
   body: string | null
@@ -198,6 +200,7 @@ export class Backend {
   async answer(route: Route): Promise<void> {
     const request = route.request()
     await this.take({
+      from: "page",
       method: request.method(),
       url: new URL(request.url()),
       body: request.postData(),
@@ -258,8 +261,8 @@ export class Backend {
 }
 
 function received(exchange: Exchange): Received {
-  const { method, url, body } = exchange
-  return { method, path: url.pathname, query: url.searchParams, body: parseBody(body) }
+  const { from, method, url, body } = exchange
+  return { from, method, path: url.pathname, query: url.searchParams, body: parseBody(body) }
 }
 
 function declared<T>(declarations: Map<string, T[]>, method: string, path: string): T[] {

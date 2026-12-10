@@ -163,6 +163,7 @@ function proxyServer(tenancy: Tenancy): http.Server {
         tenancy.finished(stands)
       })
       await stand.take({
+        from: "server",
         method: request.method ?? "GET",
         url,
         body: body.length > 0 ? body.toString("utf8") : null,

@@ -135,7 +135,7 @@ Then("they see {string} and {string}", async ({ page }, first: string, second: s
 | `edges.<backend>.replyWith(method, path, answer, headers?)` | the answer worked out from each request: `answer` takes what `requests` returns one of and gives `[status, body]`; a reply naming no query, checked as the others |
 | `edges.<backend>.hold(method, path, query?)` | the requests the query takes wait until a step releases them; the hold naming the most of the query takes a request |
 | `edges.<backend>.release(method, path, query?)` | answers what that hold kept waiting with what the backend answers by then, and what comes after it at once |
-| `edges.<backend>.requests(method, path)` | what reached the backend, with query and body |
+| `edges.<backend>.requests(method, path)` | what reached the backend, with query, body and `from`: `server` for what the app's server sent, `page` for what the page did |
 | `edges.<backend>.socket(path, { open?, message? })` | the backend's side of a socket the page opens to it: the frames it says once the socket is open, and the frames it answers each frame with |
 | `edges.<backend>.push(path, frame)` | a frame the backend sends to every socket the page has open on the path, once one is |
 | `edges.<backend>.frames(path)` | the frames that reached the backend on the path |

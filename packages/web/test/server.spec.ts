@@ -60,6 +60,14 @@ withPreload("what the server sent is what reached the backend", async ({ page, e
   expect(edges.api.requests("GET", "/items")).toHaveLength(1)
 })
 
+withPreload("a request says whether the app's server or the page sent it", async ({ page, edges }) => {
+  edges.api.reply("GET", "/items", 200, tea)
+
+  await page.goto("/hydrated")
+
+  await expect.poll(() => edges.api.requests("GET", "/items").map((r) => r.from)).toEqual(["server", "page"])
+})
+
 withPreload("a request of the server's to an origin the config does not name fails the test", async ({ page }) => {
   withPreload.fail()
 

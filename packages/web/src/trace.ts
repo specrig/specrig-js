@@ -27,6 +27,9 @@ export class Trace {
   private context?: BrowserContext
   private app?: string
   private pending = new Set<Request>()
+  private told = new Map<Frame, number>()
+  private heard = new Map<Frame, number>()
+  private lagging?: number
   private serving = new Set<object>()
   private holding = new Set<object>()
   private loading = new Set<Frame>()
@@ -66,6 +69,14 @@ export class Trace {
         this.loading.add(request.frame())
       } catch {
         // A new tab asks for its first document before it has a frame, and that document ends nothing.
+      }
+    }
+    if (request.resourceType() === "fetch" || request.resourceType() === "xhr") {
+      try {
+        const frame = request.frame()
+        this.heard.set(frame, (this.heard.get(frame) ?? 0) + 1)
+      } catch {
+        // A request of a worker has no frame, and its document does not count it.
       }
     }
     this.pending.add(request)
@@ -116,6 +127,8 @@ export class Trace {
       }
     }
     this.timers.delete(frame)
+    this.told.delete(frame)
+    this.heard.delete(frame)
   }
 
   private armed(frame: Frame, id: number, delay: number, place?: string): void {
@@ -217,7 +230,19 @@ export class Trace {
     // While the app's server waits on a stand-in, what the page asked of the app waits on the stand-in too.
     const waitsOnServer = (request: Request) => this.serving.size > 0 && new URL(request.url()).origin === this.app
     const sending = [...this.pending].some((request) => !waitsOnServer(request) && outstanding(request)) || [...this.serving].some(outstanding)
-    return sending || this.waiting(until) || Date.now() - Math.max(this.lastActivity, since) < quiet
+    return sending || this.waiting(until) || this.unheard() || Date.now() - Math.max(this.lastActivity, since) < quiet
+  }
+
+  // The browser tells of a request after the page has sent it, and a busy machine tells late.
+  // A request that never reaches the network, refused before it is sent, is waited for no longer than `short`.
+  private unheard(): boolean {
+    const behind = [...this.told].some(([frame, told]) => !frame.isDetached() && (this.heard.get(frame) ?? 0) < told)
+    if (!behind) {
+      this.lagging = undefined
+      return false
+    }
+    this.lagging ??= Date.now()
+    return Date.now() - this.lagging < short
   }
 
   private waiting(until: number): boolean {
@@ -236,7 +261,12 @@ export class Trace {
     const frames = (this.context?.pages().flatMap((page) => page.frames()) ?? []).filter((frame) => !rendering(frame))
     const all = frames.map((frame) =>
       frame
-        .evaluate((name) => (window as unknown as Record<string, (() => Promise<void>) | undefined>)[name]?.(), idle)
+        .evaluate((name) => (window as unknown as Record<string, (() => Promise<number>) | undefined>)[name]?.(), idle)
+        .then((sent) => {
+          if (typeof sent === "number") {
+            this.told.set(frame, sent)
+          }
+        })
         .catch(() => {}),
     )
     await Promise.race([Promise.all(all), new Promise((resolve) => setTimeout(resolve, deadline - Date.now()))])
@@ -248,9 +278,11 @@ export class Trace {
 // cleared. What is put in setTimeout's place later, such as the test's clock, is watched
 // the same way, and the timers it arms through the setTimeout it replaced are its own.
 // An interval is never done, so it is not told, nor is a callback given as a string.
+// A socket is told as such a timer until it opens: the frames its backend greets it with come with the opening.
 // `window[idle]()` resolves once the main thread has run what it had queued: a message
 // to itself, queued as a render's next slice is, twice comes back with nothing run
 // before it. requestIdleCallback cannot say so, as Chrome holds it back after input.
+// It resolves with how many fetches and XHRs the document has sent, for the harness to hear of each.
 // The user's press, key or typing is told too; the page's own events are not trusted.
 function timers({ binding, idle, input, short, placed }: { binding: string; idle: string; input: string; short: number; placed: boolean }): void {
   type Arm = (handler: TimerHandler, delay?: number, ...args: unknown[]) => number
@@ -310,9 +342,42 @@ function timers({ binding, idle, input, short, placed }: { binding: string; idle
   }
   hook<Clear>("clearTimeout", untrack)
   hook<Clear>("clearInterval", untrack)
+  let sockets = 0
+  window.WebSocket = class extends WebSocket {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(url, protocols)
+      const id = --sockets
+      tell("armed", id, short, placed ? placeOf(new Error().stack) : undefined)
+      for (const type of ["open", "close", "error"]) {
+        this.addEventListener(type, () => tell("done", id), { once: true })
+      }
+    }
+  }
+  let requests = 0
+  const count = (url: string | URL) => {
+    if (URL.parse(url, location.href)?.protocol.startsWith("http")) {
+      requests += 1
+    }
+  }
+  const fetching = window.fetch
+  window.fetch = (resource, options) => {
+    count(resource instanceof Request ? resource.url : resource)
+    return fetching.call(window, resource, options)
+  }
+  const addresses = new WeakMap<XMLHttpRequest, string | URL>()
+  const opening = XMLHttpRequest.prototype.open as (this: XMLHttpRequest, ...args: unknown[]) => void
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, ...args: unknown[]) {
+    addresses.set(this, args[1] as string | URL)
+    opening.apply(this, args)
+  } as typeof XMLHttpRequest.prototype.open
+  const sending = XMLHttpRequest.prototype.send
+  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
+    count(addresses.get(this) ?? "")
+    sending.call(this, body)
+  }
   Object.defineProperty(window, idle, {
     value: () =>
-      new Promise<void>((resolve) => {
+      new Promise<number>((resolve) => {
         const channel = new MessageChannel()
         let sent = now()
         let calm = 0
@@ -320,7 +385,7 @@ function timers({ binding, idle, input, short, placed }: { binding: string; idle
           calm = now() - sent < 2 ? calm + 1 : 0
           if (calm === 2) {
             channel.port1.close()
-            resolve()
+            resolve(requests)
           } else {
             sent = now()
             channel.port2.postMessage(0)

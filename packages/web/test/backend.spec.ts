@@ -1,5 +1,5 @@
 import path from "node:path"
-import { type BrowserContext, expect, type Page, type Route, test } from "@playwright/test"
+import { type BrowserContext, expect, type Page, type Request, type Route, test } from "@playwright/test"
 import { Backend } from "../src/backend.js"
 import { Contract } from "../src/contract.js"
 import { Trace } from "../src/trace.js"
@@ -309,6 +309,74 @@ test("what a round's answers make the page send is the next round, whichever ans
   expect(round["GET /slow"]).toBe(round["GET /fast"])
   expect(round["GET /after-slow"]).toBe(round["GET /after-fast"])
   expect(round["GET /after-fast"]).toBe(round["GET /fast"]! + 1)
+})
+
+test("what a socket's greeting makes the page send is in the round of what opened the socket, however slow it opens", async ({
+  context,
+  page,
+}) => {
+  const backends: Backend[] = []
+  await context.routeWebSocket("wss://shop.test/**", async (ws) => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    backends[0].connect({
+      url: new URL(ws.url()),
+      send: (text) => ws.send(text),
+      close: () => void ws.close(),
+      onMessage: (handler) => ws.onMessage((message) => handler(message.toString())),
+      onClose: (handler) => ws.onClose(() => handler()),
+    })
+  })
+  const { trace, shop } = await shopping(
+    context,
+    page,
+    `fetch("/me").then(() => {
+      new WebSocket("wss://shop.test/inbox").onmessage = () => fetch("/auth")
+      fetch("/summary")
+    })`,
+  )
+  backends.push(shop)
+  for (const path of ["/me", "/summary", "/auth"]) {
+    shop.reply("GET", path, 200, {})
+  }
+  shop.socket("/inbox", { open: () => [{ event: "hello" }] })
+
+  await page.getByRole("button").click()
+  await trace.settle()
+
+  const round = Object.fromEntries(trace.records.map((r) => [r.name, r.round]))
+  expect(round["GET /auth"]).toBe(round["GET /summary"])
+})
+
+test("what the page sent before a round is answered is in that round, however late the browser tells of it", async ({ context, page }) => {
+  const late = (listener: (request: Request) => void) => (request: Request) => setTimeout(() => listener(request), 200)
+  const slow = new Proxy(context, {
+    get: (target, name) =>
+      name === "on" ? (event: string, listener: (request: Request) => void) => target.on(event as "request", event.startsWith("request") ? late(listener) : listener) : Reflect.get(target, name, target),
+  })
+  const trace = new Trace()
+  await trace.watch(slow)
+  const shop = new Backend(trace)
+  shop.reply("GET", "/me", 200, {})
+  shop.reply("GET", "/cart", 200, {})
+  await context.route("https://shop.test/**", async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === "/") {
+      await route.fulfill({ contentType: "text/html", body: `<!doctype html><button>Go</button><script>document.querySelector("button").onclick = () => { fetch("/me"); fetch("/cart") }</script>` })
+      return
+    }
+    if (path === "/cart") {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    await shop.answer(route)
+  })
+  await page.goto("https://shop.test/")
+  trace.act("Action", "they click Go")
+
+  await page.getByRole("button").click()
+  await trace.settle()
+
+  const round = Object.fromEntries(trace.records.map((r) => [r.name, r.round]))
+  expect(round["GET /cart"]).toBe(round["GET /me"])
 })
 
 test("what the page sends once the user acts again is the next round, though the round before is not answered yet", async ({

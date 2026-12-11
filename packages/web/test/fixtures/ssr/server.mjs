@@ -69,6 +69,12 @@ const pages = {
   "/proxied": async () => list(await viaProxy(`${api}/items`)),
   "/tunneled": async () => list(await viaTunnel(`${api}/items`)),
   "/note": async () => `<p>${await (await fetch(`${api}/note`)).text()}</p>`,
+  "/paced": async () => {
+    const items = fetch(`${api}/items`).then((response) => response.json())
+    await new Promise((done) => setTimeout(done, 10))
+    const note = fetch(`${api}/note`).then((response) => response.text())
+    return `${list(await items)}<p>${await note}</p>`
+  },
   "/live": async () => {
     const upgrade = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" }
     await new Promise((done) => http.get(`${api}/live`, { headers: upgrade }).on("upgrade", done).on("error", done).on("response", done))

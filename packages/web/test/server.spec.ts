@@ -112,6 +112,17 @@ withPreload("a page the server renders settles once the server has its answers",
   expect(edges.trace.records.filter((r) => r.dir === "out").map((r) => [r.name, r.step])).toEqual([["GET /items", "Action"]])
 })
 
+withPreload("what the server sends before any answer reaches it is one round, though a moment passes between", async ({ page, edges }) => {
+  edges.api.reply("GET", "/items", 200, tea)
+  edges.api.reply("GET", "/note", 200, "Closed on Sundays", { "content-type": "text/plain" })
+
+  await page.goto("/paced")
+  await edges.trace.settle()
+
+  const round = Object.fromEntries(edges.trace.records.map((r) => [r.name, r.round]))
+  expect(round["GET /note"]).toBe(round["GET /items"])
+})
+
 withPreload("a timer of the server's fires when the test's clock runs past it", async ({ page }) => {
   await page.clock.install()
   await page.goto("/arm")

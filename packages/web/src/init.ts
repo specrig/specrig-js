@@ -13,7 +13,7 @@ import {
   type Plan,
   playwrightConfig,
   reference,
-  specrigMd,
+  specrigFiles,
   specrigYaml,
 } from "./templates.js"
 
@@ -31,8 +31,8 @@ specrig agents
 specrig rules
 
 surface writes tests/surface.yaml from the app's code. agents writes specrig.md,
-Rule #11 for this app with the areas specrig.yaml declares, and fails while
-AGENTS.md does not bring it in. rules prints the Rule #11 modes, this app's layout
+Rule #11 for this app with the areas specrig.yaml declares, and its steps under
+specrig/, and fails while AGENTS.md does not bring specrig.md in. rules prints the Rule #11 modes, this app's layout
 and its areas as JSON, for the plugin that enforces the modes. The areas are the
 defaults and those specrig.yaml declares under agents.areas.
 
@@ -51,8 +51,8 @@ with --server, also a variable the server reads, and a backend may name several,
 comma-separated.
 Every other one ending in Url or URL is a page the app sends its users to; the
 rest are constants the harness answers empty. No file that exists is written but
-specrig.md, which is the tool's, and an AGENTS.md that lacks the line bringing
-specrig.md in, which gets it at its end.`
+specrig.md and those under specrig/, which are the tool's, and an AGENTS.md that
+lacks the line bringing specrig.md in, which gets it at its end.`
 
 type Flags = {
   backend: Map<string, string | undefined>
@@ -191,15 +191,18 @@ const rendersOnServer = (packageJson: Record<string, any>) =>
 
 type Written = "created" | "rewritten" | "current"
 
-export function writeSpecrigMd(dir: string, preset: Preset): Written {
-  const body = specrigMd(areas(readSpecrigYaml(dir)), preset.serving, readJson(path.join(own, "package.json")).version)
-  const file = path.join(dir, "specrig.md")
-  const before = existsSync(file) ? readFileSync(file, "utf8") : undefined
-  if (before === body) {
-    return "current"
-  }
-  writeFileSync(file, body)
-  return before === undefined ? "created" : "rewritten"
+export function writeSpecrigMd(dir: string, preset: Preset): [string, Written][] {
+  const files = specrigFiles(areas(readSpecrigYaml(dir)), preset.serving, readJson(path.join(own, "package.json")).version)
+  return files.map(([name, body]) => {
+    const file = path.join(dir, name)
+    const before = existsSync(file) ? readFileSync(file, "utf8") : undefined
+    if (before === body) {
+      return [name, "current"]
+    }
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, body)
+    return [name, before === undefined ? "created" : "rewritten"]
+  })
 }
 
 export function agents(dir: string, preset: Preset): string[] {
@@ -208,14 +211,16 @@ export function agents(dir: string, preset: Preset): string[] {
     throw new Error("there is no AGENTS.md here: `npx --no specrig init` writes one that brings specrig.md in")
   }
   const written = writeSpecrigMd(dir, preset)
-  const all = written === "current" ? "" : "\n\nspecrig.md is written all the same."
+    .filter(([, how]) => how !== "current")
+    .map(([name]) => name)
+  const all = written.length === 0 ? "" : `\n\n${written.join(", ")} ${written.length === 1 ? "is" : "are"} written all the same.`
   switch (agentsVerdict(readFileSync(file, "utf8"))) {
     case "stale":
       throw new Error(`AGENTS.md still carries Rule #11, which specrig.md holds now: keep the app's own sections in it and delete the rest${all}`)
     case "unreferenced":
       throw new Error(`AGENTS.md does not bring specrig.md in: add the line\n\n${reference()}\n\nwhere an agent reads it before the first edit${all}`)
   }
-  return written === "current" ? [] : ["wrote specrig.md"]
+  return written.map((name) => `wrote ${name}`)
 }
 
 function agentsMd(dir: string, service: string): string {
@@ -271,7 +276,9 @@ export function init(dir: string, args: string[], preset: Preset): string[] {
   }
   mkdirSync(path.join(dir, "tests", "feature"), { recursive: true })
   report.push(agentsMd(dir, p.service))
-  report.push({ created: "+ specrig.md", rewritten: "~ specrig.md", current: "= specrig.md — current" }[writeSpecrigMd(dir, preset)])
+  for (const [name, how] of writeSpecrigMd(dir, preset)) {
+    report.push({ created: `+ ${name}`, rewritten: `~ ${name}`, current: `= ${name} — current` }[how])
+  }
   const claude = path.join(dir, "CLAUDE.md")
   if (!existsSync(claude)) {
     symlinkSync("AGENTS.md", claude)

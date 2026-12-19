@@ -52,7 +52,7 @@ test("rules are the modes with the cases filled in, the classes with the layout'
   expect(got.modes.find((m) => m.name === "spec")?.allows).toBe("`tests/feature/**/*.feature`")
   expect(got.classes).toEqual([
     { name: "humans", patterns: ["CONTRIBUTING.md"] },
-    { name: "generated", patterns: ["specrig.md", "tests/surface.yaml"] },
+    { name: "generated", patterns: ["specrig.md", "specrig/", "tests/surface.yaml"] },
     { name: "platform", patterns: ["harness.config.ts", "tests/internal/", "playwright.config.ts", "specrig.yaml", "AGENTS.md", "CLAUDE.md"] },
     { name: "cases", patterns: ["tests/feature/**/*.feature"] },
     { name: "tests", patterns: ["tests/"] },

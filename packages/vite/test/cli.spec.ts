@@ -32,13 +32,21 @@ test("the guard of an older tool is gone, and named as unknown", () => {
   expect(specrig("guard", "redgreen", "src/main.ts")).toMatchObject({ status: 1, stderr: expect.stringMatching(/^Unknown command "guard"\n/) })
 })
 
-test("agents writes specrig.md once, and says so only when it did", () => {
+test("agents writes specrig.md and specrig/ once, and says so only when it did", () => {
   const dir = app()
   writeFileSync(path.join(dir, "AGENTS.md"), "Read @specrig.md before the first edit.\n")
 
-  expect(specrigIn(dir, "agents")).toEqual({ status: 0, stdout: "wrote specrig.md\n", stderr: "" })
+  expect(specrigIn(dir, "agents")).toEqual({
+    status: 0,
+    stdout: "wrote specrig.md\nwrote specrig/spec.md\nwrote specrig/redgreen.md\nwrote specrig/audit.md\n",
+    stderr: "",
+  })
   expect(specrigIn(dir, "agents")).toEqual({ status: 0, stdout: "", stderr: "" })
-  expect(existsSync(path.join(dir, "specrig.md"))).toBe(true)
+  for (const file of ["specrig.md", "specrig/spec.md", "specrig/redgreen.md", "specrig/audit.md"]) {
+    expect(existsSync(path.join(dir, file)), file).toBe(true)
+  }
+  writeFileSync(path.join(dir, "specrig", "audit.md"), "edited\n")
+  expect(specrigIn(dir, "agents")).toEqual({ status: 0, stdout: "wrote specrig/audit.md\n", stderr: "" })
 })
 
 test("agents fails with an Error line while AGENTS.md does not bring specrig.md in", () => {

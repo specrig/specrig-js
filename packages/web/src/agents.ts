@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { type Area, decidedBy, modes, protocol } from "./modes.js"
 
-const parts = ["header", "contributing", "short", "rule11", "reference"]
+const parts = ["header", "contributing", "short", "rule11", "spec", "redgreen", "audit", "reference"]
+export const steps = ["spec", "redgreen", "audit"]
 const slot = /\{\{([a-z-]+)\}\}/g
 
 const read = (part: string) => readFileSync(path.join(protocol, "agents", `${part}.md`), "utf8")
@@ -39,6 +40,13 @@ export function render(part: string, slots: Record<string, string>): string {
     text = text.replaceAll("\n\n\n", "\n\n")
   }
   return text
+}
+
+export function step(part: string, slots: Record<string, string>): string {
+  if (!steps.includes(part)) {
+    throw new Error(`no step "${part}" (have: ${steps.join(", ")})`)
+  }
+  return `${render(part, slots).replace(/\n+$/, "")}\n`
 }
 
 export function unknownSlots(slots: Record<string, string>): string[] {

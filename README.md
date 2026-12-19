@@ -21,7 +21,8 @@ written and approved before the code, and the code is changed until they pass.
 - **Rule #11 for the people and agents who write the cases.** `init` writes
   `specrig.md`, which holds an agent to the order: cases, approval, then code, each
   edit in a mode the human switched on, and one line in the app's `AGENTS.md`
-  brings it in. `specrig agents` rewrites it, and `specrig rules` gives the
+  brings it in; each step's own text is under `specrig/`, read when its mode is on.
+  `specrig agents` rewrites them, and `specrig rules` gives the
   specrig plugin for Claude Code the app's rules, so it refuses an edit the mode
   does not allow before it happens.
 
@@ -55,8 +56,8 @@ sends its users to; the rest become constants the harness answers empty.
 | `--service <name>` | the app's name in its records; `package.json`'s by default |
 | `--server <command>` | the command that starts the app's server, for an app that renders on one; a backend may then name the variables the server reads, comma-separated |
 
-`init` writes no file that exists, save `specrig.md` and the line an `AGENTS.md`
-lacks. It writes:
+`init` writes no file that exists, save `specrig.md`, those under `specrig/` and
+the line an `AGENTS.md` lacks. It writes:
 
 | file | who changes it |
 |---|---|
@@ -67,7 +68,7 @@ lacks. It writes:
 | `tests/steps/bdd.ts` | nobody: it is where steps import `Given`, `When`, `Then` from |
 | `tests/feature/` | the cases |
 | `AGENTS.md`, and `CLAUDE.md` linked to it; to an `AGENTS.md` there already, the line that brings `specrig.md` in | whoever owns the platform: what the app is for |
-| `specrig.md` | nobody: `specrig agents` rewrites it |
+| `specrig.md`, and the steps `specrig/spec.md`, `specrig/redgreen.md`, `specrig/audit.md` | nobody: `specrig agents` rewrites them |
 
 and adds `@playwright/test`, `playwright-bdd` and the two specrig packages to
 `devDependencies`, a `test` script if there is none, and the test output to
@@ -88,12 +89,12 @@ npx --no specrig agents
 npx --no bddgen && npx --no playwright test
 ```
 
-The first writes `tests/surface.yaml` from the code, the second `specrig.md` from
-`specrig.yaml`, and the third runs the suite, with Playwright's browsers installed
-by `npx playwright install`, and writes `tests/flows.yaml`. How and where they run
-— a `Makefile`, the `package.json` scripts, CI — is the project's. The `agents`
-command fails while `AGENTS.md` does not bring `specrig.md` in, or still carries
-Rule #11 from before there was one.
+The first writes `tests/surface.yaml` from the code, the second `specrig.md` and
+`specrig/` from `specrig.yaml`, and the third runs the suite, with Playwright's
+browsers installed by `npx playwright install`, and writes `tests/flows.yaml`. How
+and where they run — a `Makefile`, the `package.json` scripts, CI — is the
+project's. The `agents` command fails while `AGENTS.md` does not bring `specrig.md`
+in, or still carries Rule #11 from before there was one.
 
 ## Writing a case
 
@@ -415,7 +416,7 @@ hold. A path takes the first class that names it:
 | class | paths | open in |
 |---|---|---|
 | the humans' | `CONTRIBUTING.md` | no mode |
-| generated | `specrig.md`, `tests/surface.yaml` | no mode |
+| generated | `specrig.md`, `specrig/`, `tests/surface.yaml` | no mode |
 | platform | `harness.config.ts`, `tests/internal/`, `playwright.config.ts`, `specrig.yaml`, `AGENTS.md`, `CLAUDE.md` | platform |
 | cases | `tests/feature/**/*.feature` | spec, auto |
 | tests | the rest of `tests/` | redgreen, auto |
@@ -463,7 +464,7 @@ itself.
 ## The protocol
 
 What every specrig stack agrees on — the records, the rules, the modes and the
-text of `specrig.md` — is [specrig's protocol](https://github.com/specrig/protocol).
+text of `specrig.md` and `specrig/` — is [specrig's protocol](https://github.com/specrig/protocol).
 `packages/web/protocol` holds a pinned copy of its data: `modes.yaml` and
 `agents/*.md`, which the published `@specrig/web` carries and `rules`, `init` and
 `specrig agents` read, and the fixtures, which the tests run. Every agents fixture

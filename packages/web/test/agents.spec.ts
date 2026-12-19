@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { expect, test } from "@playwright/test"
 import YAML from "yaml"
-import { agentsVerdict, areaRows, modeRows, render } from "../src/agents.js"
+import { agentsVerdict, areaRows, modeRows, render, step, steps } from "../src/agents.js"
 import { modes, protocol } from "../src/modes.js"
 
 const filled = (): Record<string, string> => ({
@@ -28,7 +28,7 @@ const filled = (): Record<string, string> => ({
 })
 
 test("every part renders with every slot filled", () => {
-  for (const part of ["header", "contributing", "short", "rule11", "reference"]) {
+  for (const part of ["header", "contributing", "short", "rule11", "spec", "redgreen", "audit", "reference"]) {
     const text = render(part, filled())
     expect(text, part).not.toContain("{{")
     expect(text, part).not.toContain("\n\n\n")
@@ -38,9 +38,18 @@ test("every part renders with every slot filled", () => {
 test("a slot left out is named", () => {
   const slots = filled()
   delete slots.binding
-  delete slots.tasks
 
-  expect(() => render("rule11", slots)).toThrow("rule11 leaves binding, tasks unfilled")
+  expect(() => render("redgreen", slots)).toThrow("redgreen leaves binding unfilled")
+})
+
+test("each step is its part whole, and nothing of the stack's", () => {
+  for (const part of steps) {
+    const text = step(part, filled())
+
+    expect(text, part).toBe(`${render(part, filled()).replace(/\n+$/, "")}\n`)
+    expect(text, part).toMatch(/^## /)
+  }
+  expect(() => step("rule11", filled())).toThrow('no step "rule11"')
 })
 
 test("a slot no part has is named", () => {
@@ -50,8 +59,8 @@ test("a slot no part has is named", () => {
 test("an empty slot alone on its line takes the line, and the blank line it leaves doubled becomes one", () => {
   const text = render("rule11", filled())
 
-  expect(text).toContain("None of the cycle below |\n| a **spike**")
-  expect(text).toContain("not yours.\n\n### Writing the cases")
+  expect(text).toContain("None of the cycle |\n| a **spike**")
+  expect(render("spec", filled())).toContain("not yours.\n\n### Completing the requirements")
 })
 
 test("a slot inside a line is replaced by the stack's text as it is", () => {

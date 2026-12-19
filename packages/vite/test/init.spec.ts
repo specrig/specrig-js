@@ -43,6 +43,9 @@ if (import.meta.env.DEV) console.log(import.meta.env.MODE)
     "src/shop/title.tsx": "export const Title = () => <h1>{import.meta.env.VITE_SHOP_NAME}</h1>\n",
   })
 
+const steps = ["spec", "redgreen", "audit"]
+const written = steps.map((part) => `specrig/${part}.md`)
+
 test("the runtime settings are read from the map handed to runtimeConfig, in whichever Vite config the app has", () => {
   for (const config of ["vite.config.ts", "vite.config.mjs", "vite.config.js"]) {
     expect(preset.settings(runtimeApp(config)).runtime, config).toEqual(["apiUrl", "lkUrl", "authCookieDomain"])
@@ -67,7 +70,7 @@ test("init points a backend at a runtime setting", () => {
   expect(config).toContain('lk: { origin: "https://lk.cabinet.test", field: "lkUrl" }')
   expect(config).toContain('constants: { authCookieDomain: "" }')
   expect(config).not.toContain("build:")
-  for (const file of ["playwright.config.ts", "specrig.yaml", "tests/internal/harness.ts", "tests/internal/checks.spec.ts", "tests/internal/boot.spec.ts", "tests/steps/bdd.ts", "AGENTS.md", "specrig.md"]) {
+  for (const file of ["playwright.config.ts", "specrig.yaml", "tests/internal/harness.ts", "tests/internal/checks.spec.ts", "tests/internal/boot.spec.ts", "tests/steps/bdd.ts", "AGENTS.md", "specrig.md", ...written]) {
     expect(existsSync(path.join(dir, file)), file).toBe(true)
   }
   expect(existsSync(path.join(dir, "Makefile"))).toBe(false)
@@ -117,7 +120,7 @@ test("init writes an AGENTS.md of the app's own that brings specrig.md in", () =
   expect(stub).toContain(`\n${reference}\n`)
   expect(stub).toContain("\n## This app\n")
   expect(stub).not.toContain("Rule #11 — specification before code")
-  expect(report).toEqual(expect.arrayContaining(["+ AGENTS.md", "+ specrig.md"]))
+  expect(report).toEqual(expect.arrayContaining(["+ AGENTS.md", "+ specrig.md", ...written.map((name) => `+ ${name}`)]))
 })
 
 test("init adds the line that brings specrig.md in to the end of an AGENTS.md that lacks it", () => {
@@ -148,12 +151,15 @@ test("specrig.md holds nothing init was told, so agents writes it as init did", 
 
   init(dir, ["--backend", "api=apiUrl", "--contract", "api=../.docs/api.yaml", "--failure", "api=Error"], preset)
 
-  const written = readFileSync(path.join(dir, "specrig.md"), "utf8")
-  expect(written).not.toContain("edges.api")
-  expect(written).not.toContain("api.yaml")
-  expect(written).not.toContain("cabinet")
+  const files = ["specrig.md", ...written]
+  const bodies = files.map((name) => readFileSync(path.join(dir, name), "utf8"))
+  for (const [i, body] of bodies.entries()) {
+    expect(body, files[i]).not.toContain("edges.api")
+    expect(body, files[i]).not.toContain("api.yaml")
+    expect(body, files[i]).not.toContain("cabinet")
+  }
   expect(agents(dir, preset)).toEqual([])
-  expect(readFileSync(path.join(dir, "specrig.md"), "utf8")).toBe(written)
+  expect(files.map((name) => readFileSync(path.join(dir, name), "utf8"))).toEqual(bodies)
 })
 
 test("agents fails while AGENTS.md does not bring specrig.md in, and writes specrig.md all the same", () => {
@@ -161,7 +167,9 @@ test("agents fails while AGENTS.md does not bring specrig.md in, and writes spec
   writeFileSync(path.join(dir, "AGENTS.md"), "ours\n")
 
   expect(() => agents(dir, preset)).toThrow(`AGENTS.md does not bring specrig.md in: add the line\n\n${reference}\n\n`)
-  expect(existsSync(path.join(dir, "specrig.md"))).toBe(true)
+  for (const file of ["specrig.md", ...written]) {
+    expect(existsSync(path.join(dir, file)), file).toBe(true)
+  }
 })
 
 test("agents writes nothing where there is no AGENTS.md", () => {
@@ -169,6 +177,7 @@ test("agents writes nothing where there is no AGENTS.md", () => {
 
   expect(() => agents(dir, preset)).toThrow("there is no AGENTS.md here")
   expect(existsSync(path.join(dir, "specrig.md"))).toBe(false)
+  expect(existsSync(path.join(dir, "specrig"))).toBe(false)
 })
 
 test("init names the guard in the specrig.yaml it writes", () => {
@@ -217,7 +226,44 @@ test("the specrig.md init writes has every slot filled, and the mode and area ta
 `)
   expect(specrig).toContain("**An edit the mode does not allow is refused, and a refusal is a stop.**")
   expect(specrig).not.toContain("specrig guard")
-  expect(specrig).toContain("edges.<backend>.replyTo(method, path, query, status, body, headers?)")
+  expect(specrig).toContain("`specrig.md` and `specrig/` by `npx --no specrig agents`")
+})
+
+const protocolPart = (part: string) => readFileSync(path.join(import.meta.dirname, "..", "..", "web", "protocol", "agents", `${part}.md`), "utf8")
+
+test("init writes each step under specrig/, its part whole with this app's text, and says how each changed", () => {
+  const dir = runtimeApp()
+
+  const report = init(dir, ["--backend", "api=apiUrl"], preset)
+
+  const at = report.indexOf("+ specrig.md")
+  expect(report.slice(at, at + 4)).toEqual(["+ specrig.md", ...written.map((name) => `+ ${name}`)])
+  const own: Record<string, string[]> = {
+    spec: ["`.feature` files in `tests/feature/`", "**A case describes the user and what reaches a backend.**"],
+    redgreen: ["**Bind at the page, as a user.**", "edges.<backend>.replyTo(method, path, query, status, body, headers?)"],
+    audit: ["this app's cases"],
+  }
+  for (const part of steps) {
+    const text = readFileSync(path.join(dir, "specrig", `${part}.md`), "utf8")
+    const lines = protocolPart(part).trimEnd().split("\n")
+    expect(text.startsWith(`${lines[0]}\n\n`), part).toBe(true)
+    expect(text.endsWith(`\n${lines.at(-1)}\n`), part).toBe(true)
+    expect(text, part).toMatch(/`npx --no specrig agents` writes this file with `@specrig\/web` \d+\.\d+\.\d+/)
+    expect(text, part).not.toContain("{{")
+    expect(text, part).not.toContain("`make ")
+    for (const want of own[part]) {
+      expect(text, part).toContain(want)
+    }
+  }
+
+  writeFileSync(path.join(dir, "specrig", "redgreen.md"), "edited\n")
+  const again = init(dir, ["--backend", "api=apiUrl"], preset)
+  expect(again.slice(again.indexOf("= specrig.md — current"), again.indexOf("= specrig.md — current") + 4)).toEqual([
+    "= specrig.md — current",
+    "= specrig/spec.md — current",
+    "~ specrig/redgreen.md",
+    "= specrig/audit.md — current",
+  ])
 })
 
 const serverApp = () =>

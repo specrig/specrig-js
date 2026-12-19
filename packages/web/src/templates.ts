@@ -1,4 +1,4 @@
-import { areaRows, modeRows, render } from "./agents.js"
+import { areaRows, modeRows, render, step, steps } from "./agents.js"
 import { layout } from "./layout.js"
 import type { Area } from "./modes.js"
 
@@ -165,7 +165,7 @@ const listing = (items: string[]) => (items.length < 2 ? items.join("") : `${ite
 
 const suite = "`npx --no bddgen && npx --no playwright test`"
 
-export function specrigMd(areas: Area[], serving: string, version: string): string {
+export function specrigFiles(areas: Area[], serving: string, version: string): [string, string][] {
   const slots: Record<string, string> = {
     what: "app",
     writer: "`npx --no specrig agents`",
@@ -181,7 +181,7 @@ export function specrigMd(areas: Area[], serving: string, version: string): stri
     modes: modeRows(layout.cases),
     "platform-files": listing(layout.platform.map((p) => `\`${p}\``)),
     generated:
-      "`tests/surface.yaml` is written by `npx --no specrig surface`, `specrig.md` by `npx --no specrig agents`, and the structure of `tests/flows.yaml` by every whole run of the suite, in any mode, and never by hand; the `description` fields of `tests/flows.yaml` are written by hand, in any mode.",
+      "`tests/surface.yaml` is written by `npx --no specrig surface`, `specrig.md` and `specrig/` by `npx --no specrig agents`, and the structure of `tests/flows.yaml` by every whole run of the suite, in any mode, and never by hand; the `description` fields of `tests/flows.yaml` are written by hand, in any mode.",
     tool: "specrig",
     config: "`specrig.yaml`",
     areas: areaRows(areas),
@@ -274,7 +274,7 @@ included; a run narrowed to some cases writes nothing. Only the \`description\`
 fields are written by hand: they survive a rewrite, and one whose step is gone
 moves to \`orphaned\`, comes back with its step, and fails the run meanwhile.`,
   ]
-  return `${sections.join("\n\n")}\n`
+  return [["specrig.md", `${sections.join("\n\n")}\n`], ...steps.map((p): [string, string] => [`specrig/${p}.md`, step(p, slots)])]
 }
 
 export const reference = () => render("reference", { what: "app" }).trimEnd()

@@ -13,8 +13,8 @@ npx @specrig/vite init --backend api=apiUrl --contract api=../docs/openapi.yaml
 npx --no specrig agents
 ```
 
-rewrites `specrig.md`, Rule #11 for the app, and fails while the app's `AGENTS.md`
-does not bring it in.
+rewrites `specrig.md`, Rule #11 for the app, and its steps under `specrig/`, and
+fails while the app's `AGENTS.md` does not bring `specrig.md` in.
 
 ```bash
 npx --no specrig rules

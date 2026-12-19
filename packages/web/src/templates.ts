@@ -174,7 +174,7 @@ export function specrigFiles(areas: Area[], serving: string, version: string): [
     validate: suite,
     boundary:
       "What `harness.config.ts` stands in for — every origin the app talks to, and every setting it reads — is the platform's, with the rule on or off.",
-    "spec-paths": "`tests/feature/`, `tests/steps/`",
+    "spec-paths": "`tests/feature/`, `tests/cells/`, `tests/steps/`",
     "platform-paths": "`harness.config.ts`, `tests/internal/`, `playwright.config.ts`, `specrig.yaml`, `package.json`, `AGENTS.md`",
     tasks:
       "| a **visual change** — layout, spacing, colour, copy that no case reads | none of the cycle. One that alters what a user can do — a button that disappears, a step that is skipped — is a feature |",

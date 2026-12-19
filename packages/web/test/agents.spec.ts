@@ -85,7 +85,7 @@ for (const file of readdirSync(fixtures).filter((name) => name.endsWith(".yaml")
 test("the mode table names the cases", () => {
   const rows = modeRows(["tests/feature/**/*.feature"])
 
-  expect(rows).toContain("| spec | `tests/feature/**/*.feature` |")
+  expect(rows).toContain("| spec | `tests/feature/**/*.feature`, and the models of the features in `tests/cells/` |")
   expect(rows.split("\n")).toHaveLength(modes.length)
 })
 

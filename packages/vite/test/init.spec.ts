@@ -213,7 +213,7 @@ test("the specrig.md init writes has every slot filled, and the mode and area ta
   expect(specrig).not.toContain("`make ")
   expect(specrig).toContain(`| mode | may be edited |
 |---|---|
-| spec | \`tests/feature/**/*.feature\` |
+| spec | \`tests/feature/**/*.feature\`, and the models of the features in \`tests/cells/\` |
 | redgreen | the steps and production code — anything but the cases and the platform's files |
 | platform | the platform's files, and production code for a seam |
 `)

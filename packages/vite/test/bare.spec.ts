@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { expect, test } from "@playwright/test"
 
 const app = path.join(import.meta.dirname, "app")
 const flows = path.join(app, "tests", "flows.yaml")
+const locks = path.join(app, "node_modules", ".vite", "lock")
 const note = { request: "GET /items", field: "[].note absent" }
 
 function suite(plan?: object) {
@@ -36,10 +37,12 @@ test("an app's suite tells what its answers may lack, and runs a case without th
   ])
   expect(whole.told).toEqual(whole.told.map(({ case: id, title }) => ({ case: id, title, fields: [note], tried: false, broke: [] })))
   expect(whole.recorded).toBe(true)
+  expect(existsSync(locks) ? readdirSync(locks) : [], "a lock the next run could take for a server").toEqual([])
 
   const { case: id, title } = whole.told[0]
   const short = suite({ [id]: note })
 
+  expect(short.status, short.said).toBe(0)
   expect(short.told).toEqual([{ case: id, title, fields: [], tried: true, broke: [] }])
   expect(readFileSync(flows, "utf8")).toBe(before)
 })

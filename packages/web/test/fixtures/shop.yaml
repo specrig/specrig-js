@@ -43,8 +43,71 @@ paths:
       responses:
         "204":
           description: created
+  /orders:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orders, total]
+                properties:
+                  total:
+                    type: integer
+                  orders:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Order"
+  /deliveries:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  anyOf:
+                    - type: object
+                      required: [by]
+                      properties:
+                        by:
+                          const: post
+                        phone:
+                          type: string
+                    - type: object
+                      required: [by, phone]
+                      properties:
+                        by:
+                          const: courier
+                        phone:
+                          type: string
 components:
   schemas:
+    Order:
+      allOf:
+        - $ref: "#/components/schemas/Item"
+        - type: object
+          required: [courier, notes]
+          properties:
+            courier:
+              type: [object, "null"]
+              required: [name]
+              properties:
+                name:
+                  type: string
+                phone:
+                  type: string
+            parent:
+              $ref: "#/components/schemas/Order"
+            notes:
+              type: object
+              additionalProperties:
+                type: object
+                properties:
+                  text:
+                    type: string
     Item:
       type: object
       required: [id]
@@ -58,4 +121,6 @@ components:
         code:
           type: integer
         message:
+          type: string
+        type:
           type: string

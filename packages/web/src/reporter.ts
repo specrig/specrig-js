@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import type { FullConfig, FullResult, Reporter, TestCase, TestResult } from "@playwright/test/reporter"
-import { build, encode, read, reconcile, type Run } from "./flows.js"
+import type { FullConfig, Reporter, TestCase, TestResult } from "@playwright/test/reporter"
+import { barely } from "./bare.js"
+import { broken } from "./break.js"
+import { build, encode, type Run } from "./flows.js"
 
 // A narrowed run saw part of the app, and its record would lose the rest.
 const narrowing = ["--grep", "-g", "--grep-invert", "--project", "--last-failed", "--only-changed", "--shard"]
@@ -42,20 +44,15 @@ export default class FlowsReporter implements Reporter {
     }
   }
 
-  async onEnd(): Promise<{ status: FullResult["status"] } | void> {
+  async onEnd(): Promise<void> {
     if (!this.whole) {
       return
     }
-    const record = path.join(this.root, "tests", "flows.yaml")
-    const merged = reconcile(read(record), build(this.options.service, this.runs))
-    const body = encode(merged)
+    const record = path.join(broken() ?? barely() ?? path.join(this.root, "tests"), "flows.yaml")
+    const body = encode(build(this.options.service, this.runs))
     if (!existsSync(record) || readFileSync(record, "utf8") !== body) {
       mkdirSync(path.dirname(record), { recursive: true })
       writeFileSync(record, body)
-    }
-    if (merged.orphaned) {
-      console.error("tests/flows.yaml: some descriptions lost their anchor — delete them or move them under the input or branch they belong to now")
-      return { status: "failed" }
     }
   }
 }

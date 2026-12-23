@@ -7,6 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { Backend } from "./backend.js"
+import { broken, brokenEnv } from "./break.js"
 import { type AssetConfig, buildEnv, type Config, fileOf, type ServerConfig, serverEnv } from "./config.js"
 import { layout } from "./layout.js"
 import type { Trace } from "./trace.js"
@@ -159,6 +160,9 @@ function proxyServer(tenancy: Tenancy): http.Server {
       tenancy.started(stands)
       response.on("close", () => {
         gaveUp = !response.writableFinished
+        if (gaveUp) {
+          stands.trace.abandoned(ticket)
+        }
         stands.trace.serverFinished(ticket)
         tenancy.finished(stands)
       })
@@ -169,6 +173,7 @@ function proxyServer(tenancy: Tenancy): http.Server {
         body: body.length > 0 ? body.toString("utf8") : null,
         ticket,
         gaveUp: () => gaveUp,
+        drop: async () => void response.destroy(),
         fulfill: async ({ status, headers, json, body }) => {
           if (response.destroyed) {
             return
@@ -364,6 +369,7 @@ export class AppServer {
     }
     const env: Record<string, string | undefined> = {
       ...process.env,
+      ...brokenEnv(),
       PORT: String(await freePort()),
       ...serverEnv(config),
       SPECRIG_CONTROL: controlAddress,
@@ -381,7 +387,7 @@ export class AppServer {
       npm_config_update_notifier: "false",
     }
     if (withPreload) {
-      env.NODE_OPTIONS = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload!).href}`].filter(Boolean).join(" ")
+      env.NODE_OPTIONS = [env.NODE_OPTIONS, `--import=${pathToFileURL(preload!).href}`].filter(Boolean).join(" ")
       env.BUN_OPTIONS = [process.env.BUN_OPTIONS, `--preload=${preload}`].filter(Boolean).join(" ")
     }
     const output = new Output()
@@ -449,7 +455,7 @@ const run = () => process.env.SPECRIG_RUN ?? `pid-${process.ppid}`
 
 async function building(command: string, config: Config): Promise<string | undefined> {
   const output = new Output()
-  const child = spawn(command, { cwd: config.root, env: { ...process.env, ...buildEnv(config) }, shell: true, stdio: ["ignore", "pipe", "pipe"] })
+  const child = spawn(command, { cwd: config.root, env: { ...process.env, ...brokenEnv(), ...buildEnv(config) }, shell: true, stdio: ["ignore", "pipe", "pipe"] })
   child.stdout?.on("data", (chunk: Buffer) => output.add(chunk))
   child.stderr?.on("data", (chunk: Buffer) => output.add(chunk))
   const code = await new Promise<number | null>((done) => child.once("exit", done))
@@ -531,7 +537,8 @@ export async function built(config: Config): Promise<void> {
   const dir = path.join(os.tmpdir(), "specrig", createHash("sha256").update(config.root).digest("hex").slice(0, 16))
   mkdirSync(dir, { recursive: true })
   const thisRun = run()
-  const key = inputs(command, config)
+  // Under a break every run builds, and no other run serves what it built.
+  const key = broken() ? undefined : inputs(command, config)
   const record = path.join(dir, "last.json")
   const lock = path.join(dir, "building")
   for (;;) {

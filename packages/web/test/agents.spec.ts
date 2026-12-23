@@ -20,7 +20,7 @@ const filled = (): Record<string, string> => ({
   generated: "",
   tool: "specrig",
   config: "`specrig.yaml`",
-  areas: "| flows | `tests/flows.yaml` | spec, redgreen, platform | — |",
+  areas: "| deps | `package.json` | platform | redgreen |",
   cases: "`.feature` files in `tests/feature/`",
   contracts: "",
   describes: "",
@@ -64,7 +64,7 @@ test("an empty slot alone on its line takes the line, and the blank line it leav
 })
 
 test("a slot inside a line is replaced by the stack's text as it is", () => {
-  expect(render("short", { ...filled(), validate: "`make test` — $& stays" })).toContain("**After every edit,** `make test` — $& stays.")
+  expect(render("short", { ...filled(), validate: "`make test` — $& stays" })).toContain("**After every edit,** `make test` — $& stays; the whole suite once")
 })
 
 const fixtures = path.join(protocol, "fixtures", "agents")

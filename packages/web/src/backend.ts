@@ -1,4 +1,5 @@
 import type { Route } from "@playwright/test"
+import type { Bare } from "./bare.js"
 import type { Contract } from "./contract.js"
 import { overlap, type Route as Served, route, routeOf, spell } from "./routes.js"
 import type { Trace } from "./trace.js"
@@ -17,7 +18,7 @@ export type Received = {
 
 export type Answer = (received: Received) => [status: number, body?: unknown]
 
-export type Reply = { query: Query; answer: Answer; headers?: Headers }
+export type Reply = { query: Query; answer: Answer | "none"; headers?: Headers }
 
 export type Fulfilment = { status: number; headers: Headers; json?: unknown; body?: string | Buffer }
 
@@ -28,6 +29,7 @@ export type Exchange = {
   body: string | null
   ticket: object
   fulfill(answer: Fulfilment): Promise<void>
+  drop(): Promise<void>
   gaveUp(): boolean
 }
 
@@ -72,6 +74,7 @@ export class Backend {
     private readonly trace: Trace,
     private readonly contract?: Contract,
     private readonly own?: { name: string; routes: Served[] },
+    private readonly bare?: Bare,
   ) {}
 
   private claim(method: string, path: string): void {
@@ -98,6 +101,12 @@ export class Backend {
 
   replyWith(method: string, path: string, answer: Answer, headers?: Headers): void {
     this.declare(method, path, { query: {}, answer, headers })
+  }
+
+  // The request reaches the backend and the connection breaks: the app cannot tell whether
+  // the work was done. A reply declared for the same query afterwards mends it.
+  drop(method: string, path: string, query: Query = {}): void {
+    this.declare(method, path, { query, answer: "none" })
   }
 
   private declare(method: string, path: string, reply: Reply): void {
@@ -206,6 +215,7 @@ export class Backend {
       body: request.postData(),
       ticket: request,
       fulfill: (answer) => route.fulfill(answer),
+      drop: () => route.abort("connectionreset"),
       gaveUp: () => request.failure() !== null,
     })
   }
@@ -219,7 +229,8 @@ export class Backend {
 
     const got = received(exchange)
     this.received.push(got)
-    this.trace.sent(this.named(method, url.pathname), got.body)
+    this.trace.sent(exchange.ticket, this.named(method, url.pathname), got.body)
+    this.bare?.asked(method, url)
     this.violations.push(...(this.contract?.request(method, url.pathname, got.body) ?? []))
 
     const hold = pick(declared(this.holds, method, url.pathname), url.searchParams)
@@ -234,11 +245,14 @@ export class Backend {
 
   private async fulfill(exchange: Exchange): Promise<void> {
     const answer = this.answerTo(exchange)
+    if (answer) {
+      this.trace.answered(exchange.ticket, answer.status, answer.json)
+    }
     // The app may have given up on it while it waited: there is no one left to answer.
-    await exchange.fulfill(answer).catch(() => {})
+    await (answer ? exchange.fulfill(answer) : exchange.drop()).catch(() => {})
   }
 
-  private answerTo(exchange: Exchange): Fulfilment {
+  private answerTo(exchange: Exchange): Fulfilment | undefined {
     const { method, url } = exchange
     const key = `${method} ${url.pathname}`
     const reply = pick(declared(this.replies, method, url.pathname), url.searchParams)
@@ -246,8 +260,12 @@ export class Backend {
       this.unanswered.push(`${key}${url.search}`)
       return { status: 501, headers: cors, json: { code: "unanswered", message: key } }
     }
-    const [status, body] = reply.answer(received(exchange))
-    this.violations.push(...(this.contract?.response(method, url.pathname, status, body ?? {}) ?? []))
+    if (reply.answer === "none") {
+      return undefined
+    }
+    const [status, given] = reply.answer(received(exchange))
+    this.violations.push(...(this.contract?.response(method, url.pathname, status, given ?? {}) ?? []))
+    const body = this.contract && this.bare ? this.bare.answer(this.contract, method, url.pathname, status, given) : given
     const headers = { ...cors, ...reply.headers }
     if (status === 204) {
       return { status, headers }

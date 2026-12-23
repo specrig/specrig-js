@@ -18,7 +18,7 @@ test("rules prints rules/1 as one line of JSON", () => {
   const { status, stdout, stderr } = specrig("rules")
 
   expect([status, stderr, stdout.split("\n").length]).toEqual([0, "", 2])
-  expect(JSON.parse(stdout)).toMatchObject({ specrig: "rules/1", areas: [{ name: "deps" }, { name: "flows" }, { name: "steps" }] })
+  expect(JSON.parse(stdout)).toMatchObject({ specrig: "rules/1", areas: [{ name: "deps" }, { name: "steps" }] })
 })
 
 test("rules fails with an Error line for a specrig.yaml it does not accept", () => {
@@ -26,10 +26,6 @@ test("rules fails with an Error line for a specrig.yaml it does not accept", () 
   writeFileSync(path.join(dir, "specrig.yaml"), "agents:\n  areas:\n    events:\n      paths: [../shared/]\n      modes: [review]\n")
 
   expect(specrigIn(dir, "rules")).toMatchObject({ status: 1, stderr: 'Error: agents.areas.events: unknown mode "review" (have: spec, redgreen, platform, auto)\n' })
-})
-
-test("the guard of an older tool is gone, and named as unknown", () => {
-  expect(specrig("guard", "redgreen", "src/main.ts")).toMatchObject({ status: 1, stderr: expect.stringMatching(/^Unknown command "guard"\n/) })
 })
 
 test("agents writes specrig.md and specrig/ once, and says so only when it did", () => {

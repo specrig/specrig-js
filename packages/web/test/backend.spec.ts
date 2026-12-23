@@ -4,7 +4,7 @@ import { Backend } from "../src/backend.js"
 import { Contract } from "../src/contract.js"
 import { Trace } from "../src/trace.js"
 
-type Answer = { status?: number; json?: unknown; body?: string; headers?: Record<string, string> }
+type Answer = { status?: number; json?: unknown; body?: string; headers?: Record<string, string>; dropped?: string }
 
 async function ask(backend: Backend, method: string, url: string, body?: unknown): Promise<Answer> {
   let answer: Answer = {}
@@ -12,6 +12,9 @@ async function ask(backend: Backend, method: string, url: string, body?: unknown
     request: () => ({ method: () => method, url: () => url, postData: () => (body === undefined ? null : JSON.stringify(body)) }),
     fulfill: async (a: Answer) => {
       answer = a
+    },
+    abort: async (dropped: string) => {
+      answer = { dropped }
     },
   } as unknown as Route
   await backend.answer(route)
@@ -26,6 +29,9 @@ async function send(backend: Backend, method: string, url: string, failure: stri
     request: () => request,
     fulfill: async (a: Answer) => {
       sent.answer = a
+    },
+    abort: async (dropped: string) => {
+      sent.answer = { dropped }
     },
   } as unknown as Route
   await backend.answer(route)
@@ -183,6 +189,35 @@ test("a request to a backend with no contract is traced as it was sent", async (
   expect(trace.records.map((r) => r.name)).toEqual(["GET /items/7"])
 })
 
+test("a request is traced with what it was answered: a refusal by its type, unless that is a link", async () => {
+  const trace = new Trace()
+  const shop = new Backend(trace)
+  shop.reply("GET", "/items", 200, [])
+  shop.reply("POST", "/orders", 409, { type: "sold_out" })
+  shop.reply("GET", "/orders", 404, { type: "https://shop.test/problems/404" })
+  shop.reply("DELETE", "/orders", 403)
+
+  await ask(shop, "GET", "https://shop.test/items")
+  await ask(shop, "POST", "https://shop.test/orders")
+  await ask(shop, "GET", "https://shop.test/orders")
+  await ask(shop, "DELETE", "https://shop.test/orders")
+
+  expect(trace.records.map((r) => r.error ?? r.answered)).toEqual(["HTTP 200", "HTTP 409 sold_out", "HTTP 404", "HTTP 403"])
+})
+
+test("a held request is traced with no answer until its release", async () => {
+  const trace = new Trace()
+  const shop = new Backend(trace)
+  shop.reply("GET", "/items", 200, [])
+  shop.hold("GET", "/items")
+
+  await send(shop, "GET", "https://shop.test/items")
+  expect(trace.records[0].answered).toBeUndefined()
+
+  await shop.release("GET", "/items")
+  expect(trace.records[0].answered).toBe("HTTP 200")
+})
+
 test("a held request waits, and is answered on release with what the backend answers by then", async () => {
   const shop = new Backend(new Trace())
   shop.hold("GET", "/items")
@@ -193,6 +228,33 @@ test("a held request waits, and is answered on release with what the backend ans
   shop.reply("GET", "/items", 200, [quote("Tea")])
   await shop.release("GET", "/items")
   expect(sent.answer).toMatchObject({ status: 200, json: [quote("Tea")] })
+})
+
+test("a dropped request reaches the backend and is left with no answer, until a reply is declared again", async () => {
+  const trace = new Trace()
+  const shop = new Backend(trace)
+  shop.reply("POST", "/orders", 201, quote("made"))
+  shop.drop("POST", "/orders")
+
+  expect(await ask(shop, "POST", "https://shop.test/orders")).toEqual({ dropped: "connectionreset" })
+  shop.reply("POST", "/orders", 201, quote("made"))
+
+  expect(await ask(shop, "POST", "https://shop.test/orders")).toMatchObject({ status: 201 })
+  expect(shop.requests("POST", "/orders")).toHaveLength(2)
+  expect(shop.unanswered).toEqual([])
+})
+
+test("a drop takes what its query names, and a held request is dropped on release", async () => {
+  const shop = new Backend(new Trace())
+  shop.reply("GET", "/prices", 200, quote("any"))
+  shop.drop("GET", "/prices", { code: "S2" })
+  shop.hold("GET", "/prices", { code: "S2" })
+
+  const [other, held] = [await send(shop, "GET", "https://shop.test/prices?code=S1"), await send(shop, "GET", "https://shop.test/prices?code=S2")]
+  expect([other.answer?.json, held.answer]).toEqual([quote("any"), undefined])
+  await shop.release("GET", "/prices", { code: "S2" })
+
+  expect(held.answer).toEqual({ dropped: "connectionreset" })
 })
 
 test("a hold on a segment in braces takes any value, and is released by the same path", async () => {
@@ -433,6 +495,28 @@ test("a request a step holds does not keep the rest of its round waiting", async
   await shop.release("GET", "/items")
 })
 
+test("a request the page leaves behind is traced with no answer", async ({ context, page }) => {
+  const { trace, shop } = await shopping(context, page, `fetch("/items"); setTimeout(() => { location.href = "/?left" }, 20)`)
+  shop.hold("GET", "/items")
+
+  await page.getByRole("button").click()
+  await page.waitForURL("**/?left")
+  await trace.settle()
+
+  expect(trace.records.filter((r) => r.dir === "out").map((r) => r.error)).toEqual(["no answer"])
+})
+
+test("a dropped request fails in the page, is sent once and traced with no answer", async ({ context, page }) => {
+  const { trace, shop } = await shopping(context, page, `fetch("/orders", { method: "POST" }).catch((e) => { document.title = e.name })`)
+  shop.drop("POST", "/orders")
+
+  await page.getByRole("button").click()
+  await trace.settle()
+
+  await expect(page).toHaveTitle("TypeError")
+  expect(trace.records.filter((r) => r.dir === "out").map((r) => [r.name, r.error])).toEqual([["POST /orders", "no answer"]])
+})
+
 test("a request the app gives up on, once the test's clock passes its timeout, is not named", async ({ context, page }) => {
   const { trace, shop } = await shopping(
     context,
@@ -449,4 +533,5 @@ test("a request the app gives up on, once the test's clock passes its timeout, i
   await expect(page).toHaveTitle("gave up")
   await trace.settle()
   expect(shop.unreleased).toEqual([])
+  expect(trace.records.filter((r) => r.dir === "out").map((r) => r.error)).toEqual(["no answer"])
 })

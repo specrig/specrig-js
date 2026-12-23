@@ -221,7 +221,6 @@ test("the specrig.md init writes has every slot filled, and the mode and area ta
 |---|---|---|---|
 | contracts | \`../docs/api/\` | spec, platform | — |
 | deps | \`package.json\`, \`package-lock.json\`, \`npm-shrinkwrap.json\`, \`pnpm-lock.yaml\`, \`pnpm-workspace.yaml\`, \`yarn.lock\`, \`bun.lock\`, \`bun.lockb\` | platform | redgreen |
-| flows | \`tests/flows.yaml\` | spec, redgreen, platform | — |
 | steps | \`tests/steps/\` | as the table says | platform |
 `)
   expect(specrig).toContain("**An edit the mode does not allow is refused, and a refusal is a stop.**")
@@ -241,7 +240,7 @@ test("init writes each step under specrig/, its part whole with this app's text,
   const own: Record<string, string[]> = {
     spec: ["`.feature` files in `tests/feature/`", "**A case describes the user and what reaches a backend.**"],
     redgreen: ["**Bind at the page, as a user.**", "edges.<backend>.replyTo(method, path, query, status, body, headers?)"],
-    audit: ["this app's cases"],
+    audit: ["the app's other cases"],
   }
   for (const part of steps) {
     const text = readFileSync(path.join(dir, "specrig", `${part}.md`), "utf8")

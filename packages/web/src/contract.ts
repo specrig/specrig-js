@@ -12,12 +12,25 @@ type Operation = {
   responses?: Record<string, { content?: Record<string, { schema?: unknown }> }>
 }
 
+type Schema = {
+  $ref?: string
+  allOf?: Schema[]
+  anyOf?: Schema[]
+  oneOf?: Schema[]
+  properties?: Record<string, Schema>
+  additionalProperties?: Schema | boolean
+  items?: Schema | boolean
+}
+
+type Spot = { at: string; holder: Record<string, unknown>; key: string }
+
 // What a stand-in may answer and what the app may send, by the backend's OpenAPI document.
 export class Contract {
   private paths: Record<string, Record<string, Operation>>
   private ajv: Ajv2020
   private compiled = new Map<string, ValidateFunction>()
   private id: string
+  private doc: unknown
 
   // failure names the schema of a 5xx, which a backend may answer on any route.
   constructor(
@@ -27,6 +40,7 @@ export class Contract {
   ) {
     const doc = YAML.parse(readFileSync(file, "utf8"))
     this.id = path.basename(file)
+    this.doc = doc
     this.paths = doc.paths
     this.ajv = new Ajv2020({ strict: false, allErrors: true })
     addFormats(this.ajv)
@@ -92,6 +106,101 @@ export class Contract {
     return this.validate(this.pointer("paths", template, verb, "requestBody", "content", "application/json", "schema"), body).map(
       (e) => `${method} ${requestPath} request body: ${e}`,
     )
+  }
+
+  // What the answer has and may go without: `orders[].courier null`, `orders[].courier.phone absent`.
+  spare(method: string, requestPath: string, status: number, body: unknown): string[] {
+    const at = new Map<string, Spot[]>()
+    const bare = structuredClone(body)
+    for (const spot of this.spots(this.answered(method, requestPath, status), bare)) {
+      at.set(spot.at, [...(at.get(spot.at) ?? []), spot])
+    }
+    if (at.size === 0 || this.response(method, requestPath, status, bare).length > 0) {
+      return []
+    }
+    return [...at].flatMap(([name, spots]) =>
+      ["absent", "null"]
+        // An answer may list thousands: the first few say what the rest may do.
+        .filter((how) => spots.slice(0, 10).some((spot) => this.goes(spot, how, method, requestPath, status, bare, true)))
+        .map((how) => `${name} ${how}`),
+    )
+  }
+
+  // The answer with the field gone wherever it may be, and nothing where it may be nowhere.
+  without(method: string, requestPath: string, status: number, body: unknown, field: string): unknown {
+    const bare = structuredClone(body)
+    const how = field.slice(field.lastIndexOf(" ") + 1)
+    const spots = [...this.spots(this.answered(method, requestPath, status), bare)].filter((spot) => `${spot.at} ${how}` === field)
+    const gone = spots.filter((spot) => this.goes(spot, how, method, requestPath, status, bare, false))
+    return gone.length > 0 ? bare : undefined
+  }
+
+  private goes({ holder, key }: Spot, how: string, method: string, requestPath: string, status: number, body: unknown, back: boolean): boolean {
+    const had = holder[key]
+    if (how === "null" && had === null) {
+      return false
+    }
+    if (how === "null") {
+      holder[key] = null
+    } else {
+      delete holder[key]
+    }
+    const may = this.response(method, requestPath, status, body).length === 0
+    if (back || !may) {
+      holder[key] = had
+    }
+    return may
+  }
+
+  private answered(method: string, requestPath: string, status: number): Schema[] {
+    const template = this.template(method.toLowerCase(), requestPath)
+    const documented = status < 300 && template && this.paths[template][method.toLowerCase()].responses?.[String(status)]
+    const schema = documented && documented.content?.["application/json"]?.schema
+    return schema ? [schema as Schema] : []
+  }
+
+  // Every field of the value the contract names, with the object that holds it.
+  private *spots(schemas: Schema[], value: unknown, at = ""): Generator<Spot> {
+    if (typeof value !== "object" || value === null) {
+      return
+    }
+    const all = this.whole(schemas)
+    const under = (pick: (schema: Schema) => Schema | boolean | undefined) => all.map(pick).filter((s) => typeof s === "object")
+    if (Array.isArray(value)) {
+      const items = under((schema) => schema.items)
+      for (const item of value) {
+        yield* this.spots(items, item, `${at}[]`)
+      }
+      return
+    }
+    const holder = value as Record<string, unknown>
+    for (const key of Object.keys(holder)) {
+      const named = under((schema) => schema.properties?.[key])
+      const name = [at, named.length > 0 ? key : "*"].filter(Boolean).join(".")
+      if (named.length > 0) {
+        yield { at: name, holder, key }
+      }
+      yield* this.spots(named.length > 0 ? named : under((schema) => schema.additionalProperties), holder[key], name)
+    }
+  }
+
+  private whole(schemas: Schema[], seen = new Set<Schema>()): Schema[] {
+    for (const schema of schemas) {
+      if (!seen.has(schema)) {
+        seen.add(schema)
+        this.whole([...this.referred(schema.$ref), ...(schema.allOf ?? []), ...(schema.anyOf ?? []), ...(schema.oneOf ?? [])], seen)
+      }
+    }
+    return [...seen]
+  }
+
+  private referred(ref?: string): Schema[] {
+    if (!ref?.startsWith("#/")) {
+      return []
+    }
+    const parts = ref.slice(2).split("/").map((part) => decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~"))
+    const found = parts.reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], this.doc)
+    return found ? [found as Schema] : []
   }
 
   response(method: string, requestPath: string, status: number, body: unknown): string[] {

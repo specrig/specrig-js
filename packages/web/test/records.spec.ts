@@ -20,7 +20,7 @@ function unseen(trace: Case[]): string[] {
     if (r.dir === "out" && r.kind !== "http") {
       found.add(`${r.kind} outputs`)
     }
-    if (r.error) {
+    if (r.dir === "in" && r.error) {
       found.add("refusals")
     }
     if (r.threads) {

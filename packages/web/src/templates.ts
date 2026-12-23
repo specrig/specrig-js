@@ -163,7 +163,7 @@ export const specrigYaml = "guard: [npx, --no, specrig]\n"
 
 const listing = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`)
 
-const suite = "`npx --no bddgen && npx --no playwright test`"
+const run = "npx --no bddgen && npx --no playwright test"
 
 export function specrigFiles(areas: Area[], serving: string, version: string): [string, string][] {
   const slots: Record<string, string> = {
@@ -171,7 +171,7 @@ export function specrigFiles(areas: Area[], serving: string, version: string): [
     writer: "`npx --no specrig agents`",
     version: `\`@specrig/web\` ${version}`,
     cut: "`harness.config.ts`",
-    validate: suite,
+    validate: `the cases of what it changes, \`${run} <file>.feature\``,
     boundary:
       "What `harness.config.ts` stands in for — every origin the app talks to, and every setting it reads — is the platform's, with the rule on or off.",
     "spec-paths": "`tests/feature/`, `tests/cells/`, `tests/steps/`",
@@ -181,7 +181,7 @@ export function specrigFiles(areas: Area[], serving: string, version: string): [
     modes: modeRows(layout.cases),
     "platform-files": listing(layout.platform.map((p) => `\`${p}\``)),
     generated:
-      "`tests/surface.yaml` is written by `npx --no specrig surface`, `specrig.md` and `specrig/` by `npx --no specrig agents`, and the structure of `tests/flows.yaml` by every whole run of the suite, in any mode, and never by hand; the `description` fields of `tests/flows.yaml` are written by hand, in any mode.",
+      "`tests/surface.yaml` is written by `npx --no specrig surface`, `specrig.md` and `specrig/` by `npx --no specrig agents`, and `tests/flows.yaml` by every whole run of the suite, in any mode, and never by hand.",
     tool: "specrig",
     config: "`specrig.yaml`",
     areas: areaRows(areas),
@@ -216,6 +216,11 @@ Steps import \`Given\`, \`When\`, \`Then\` from \`tests/steps/bdd.ts\` and recei
   and \`reply\` is the one naming none;
 - \`edges.<backend>.replyWith(method, path, answer, headers?)\` — the answer worked out
   from each request, \`[status, body]\`, naming no query as \`reply\` does;
+- \`edges.<backend>.hold(method, path, query?)\` — the requests the query takes wait
+  until \`release\` with the same arguments answers them: what the page shows meanwhile,
+  a second press, two answers in the other order;
+- \`edges.<backend>.drop(method, path, query?)\` — they reach the backend and the
+  connection breaks with no answer, until a reply is declared for them again;
 - \`edges.<backend>.requests(method, path)\` — what reached the backend, with query
   and body, for a \`Then\`;
 - \`edges.<backend>.socket(path, { open?, message? })\` — the backend's side of a
@@ -245,7 +250,9 @@ the stand-in cannot give, is a stop: name the origin or the behaviour, and the
 assertion it would carry.
 
 **Time.** Set fixture dates relative to today — most cases need no clock. A case
-that needs a fixed date sets it in its own \`Given\` with \`page.clock\`.`,
+that needs a fixed date sets it in its own \`Given\` with \`page.clock\`. An answer
+that never comes is a hold no step releases, and \`page.clock.runFor\` past the app's
+timeout.`,
   }
   const part = (p: string) => render(p, slots).trimEnd()
 
@@ -256,7 +263,7 @@ that needs a fixed date sets it in its own \`Given\` with \`page.clock\`.`,
     part("short"),
     part("rule11"),
     "## Running",
-    `${suite} runs the suite, with Playwright's
+    `\`${run}\` runs the suite, with Playwright's
 browsers installed (\`npx --no playwright install\`); it ${serving}.`,
     `\`tests/internal/\` holds the checks that run before any case: the app boots, and
 \`harness.config.ts\` answers every setting the app reads, at runtime and at build.`,
@@ -270,9 +277,7 @@ calls, when the project cannot tell — goes into \`specrig.yaml\` beside it.`,
     `\`tests/flows.yaml\` is what the cases make the app send: every \`When\` step, as
 written, is an input, and what reached a backend after it — until the next \`When\`
 or \`Given\` — is what it sent. Every whole run rewrites it, a failing one
-included; a run narrowed to some cases writes nothing. Only the \`description\`
-fields are written by hand: they survive a rewrite, and one whose step is gone
-moves to \`orphaned\`, comes back with its step, and fails the run meanwhile.`,
+included; a run narrowed to some cases writes nothing.`,
   ]
   return [["specrig.md", `${sections.join("\n\n")}\n`], ...steps.map((p): [string, string] => [`specrig/${p}.md`, step(p, slots)])]
 }

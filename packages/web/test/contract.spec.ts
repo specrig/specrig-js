@@ -36,3 +36,44 @@ test("the template with the most constant segments takes the request", () => {
   expect(shop.response("GET", "/items/new", 200, { draft: true })).toEqual([])
   expect(shop.response("GET", "/items/new", 200, { id: "new" })).not.toEqual([])
 })
+
+const orders = {
+  total: 1,
+  extra: "the contract names no such field",
+  orders: [
+    { id: "1", courier: { name: "Ann", phone: "1" }, notes: { "2026-12-23": { text: "late" } }, parent: { id: "0", courier: null, notes: {} } },
+    { id: "2", courier: null, notes: {} },
+  ],
+}
+
+test("the fields an answer may lack are those it has and its contract lets it go without", () => {
+  expect(shop.spare("GET", "/orders", 200, orders)).toEqual([
+    "orders[].courier null",
+    "orders[].courier.phone absent",
+    "orders[].notes.*.text absent",
+    "orders[].parent absent",
+  ])
+  expect(shop.spare("GET", "/items/1", 404, { code: 404, message: "not found", type: "item_is_not_found" }), "a refusal").toEqual([])
+  expect(shop.spare("GET", "/items/1", 200, { id: 1 }), "an answer the contract refuses").toEqual([])
+  expect(shop.spare("GET", "/orders", 200, "a page")).toEqual([])
+})
+
+test("an answer goes without the field wherever it has it, and stays as the step gave it", () => {
+  const given = structuredClone(orders)
+
+  expect(shop.without("GET", "/orders", 200, given, "orders[].courier null")).toEqual({
+    ...orders,
+    orders: [{ ...orders.orders[0], courier: null }, orders.orders[1]],
+  })
+  expect(shop.without("GET", "/orders", 200, given, "orders[].parent absent")).toEqual({
+    ...orders,
+    orders: [{ id: "1", courier: orders.orders[0].courier, notes: orders.orders[0].notes }, orders.orders[1]],
+  })
+  expect(shop.without("GET", "/orders", 200, given, "orders[].gift absent")).toBeUndefined()
+  expect(given).toEqual(orders)
+})
+
+test("a field goes from those of a list that may lack it, and stays with the others", () => {
+  const deliveries = [{ by: "post", phone: "1" }, { by: "courier", phone: "2" }]
+  expect(shop.without("GET", "/deliveries", 200, deliveries, "[].phone absent")).toEqual([{ by: "post" }, { by: "courier", phone: "2" }])
+})

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { generateMessages } from "@cucumber/gherkin"
 import { IdGenerator, SourceMediaType } from "@cucumber/messages"
 import YAML from "yaml"
@@ -9,6 +9,8 @@ export type Traced = {
   kind: "ui" | "http"
   name: string
   body?: unknown
+  answered?: string
+  error?: string
   step: string
   round?: number
 }
@@ -26,17 +28,14 @@ export function caseTitle(feature: string, line: number): string | undefined {
 
 // A message sent, or the sequences that ran side by side.
 export type Send = string | { together: Send[][] }
-type Branch = { sends?: Send[]; sent?: Record<string, string[]>; refused?: string; description?: string; cases: string[] }
-type Input = { message: string; description?: string; fields?: string[]; branches: Branch[] }
-type Output = { message: string; fields?: string[] }
-type Orphan = { anchor: string; description: string }
-export type Doc = { specrig: string; service: string; inputs: Input[]; outputs?: Output[]; orphaned?: Orphan[] }
+type Branch = { sends?: Send[]; sent?: Record<string, string[]>; cases: string[] }
+type Input = { message: string; branches: Branch[] }
+type Output = { message: string; fields?: string[]; answers?: string[] }
+export type Doc = { specrig: string; service: string; inputs: Input[]; outputs?: Output[] }
 
 const format = "flows/2"
 
-const header =
-  "# Generated from the component suite by specrig: every whole run rewrites the\n" +
-  "# structure; only the description fields are yours.\n"
+const header = "# Generated from the component suite by specrig: every whole run rewrites it.\n"
 
 const byBytes = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -99,13 +98,10 @@ function passes(sends: Send[]): Send[] {
   return out
 }
 
-const anchorOf = (input: Input, b: Branch) =>
-  `${input.message} -> ${spell(b.sends ?? [])}${b.refused ? ` (refused ${b.refused})` : ""}`
-
 export function build(service: string, runs: Run[]): Doc {
   const inputs = new Map<string, Input>()
   const branches = new Map<string, Map<string, Branch>>()
-  const outputs = new Map<string, Set<string>>()
+  const outputs = new Map<string, { fields: Set<string>; answers: Set<string> }>()
   const carriedBy = new Map<Branch, Map<string, Set<string>>>()
 
   for (const run of [...runs].sort((a, b) => byBytes(`${a.feature}\n${a.scenario}`, `${b.feature}\n${b.scenario}`))) {
@@ -126,9 +122,13 @@ export function build(service: string, runs: Run[]): Doc {
           branches.set(message, new Map())
         }
       } else if (r.dir === "out") {
-        const fields = outputs.get(message) ?? new Set<string>()
-        leafPaths(r.body, fields)
-        outputs.set(message, fields)
+        const output = outputs.get(message) ?? { fields: new Set<string>(), answers: new Set<string>() }
+        leafPaths(r.body, output.fields)
+        const answer = r.error ?? r.answered
+        if (answer) {
+          output.answers.add(answer)
+        }
+        outputs.set(message, output)
         if (last >= 0 && acting(r)) {
           sent.get(last)!.push(r)
           const of = carried.get(last)!
@@ -166,65 +166,21 @@ export function build(service: string, runs: Run[]): Doc {
     const input = inputs.get(message)!
     input.branches.push(...[...branches.get(message)!.values()].map(withSent))
     input.branches.forEach((b) => b.cases.sort(byBytes))
-    input.branches.sort((a, b) => byBytes(anchorOf(input, a), anchorOf(input, b)))
+    input.branches.sort((a, b) => byBytes(spell(a.sends ?? []), spell(b.sends ?? [])))
     doc.inputs.push(input)
   }
   const outgoing = [...outputs.keys()].sort(byBytes)
   if (outgoing.length > 0) {
     doc.outputs = outgoing.map((message) => {
-      const fields = [...outputs.get(message)!].sort(byBytes)
-      return fields.length > 0 ? { message, fields } : { message }
+      const { fields, answers } = outputs.get(message)!
+      return {
+        message,
+        ...(fields.size > 0 ? { fields: [...fields].sort(byBytes) } : {}),
+        ...(answers.size > 0 ? { answers: [...answers].sort(byBytes) } : {}),
+      }
     })
   }
   return doc
-}
-
-// Carries the prose of old onto fresh by anchor, the orphaned included: a failing
-// run loses an anchor the passing one brings back. What finds none is orphaned.
-export function reconcile(old: Doc | undefined, fresh: Doc): Doc {
-  const prose = new Map<string, string>()
-  for (const input of old?.inputs ?? []) {
-    if (input.description) {
-      prose.set(input.message, input.description)
-    }
-    for (const b of input.branches) {
-      if (b.description) {
-        prose.set(anchorOf(input, b), b.description)
-      }
-    }
-  }
-  const kept: Orphan[] = []
-  for (const orphan of old?.orphaned ?? []) {
-    if (prose.has(orphan.anchor)) {
-      kept.push(orphan)
-    } else {
-      prose.set(orphan.anchor, orphan.description)
-    }
-  }
-  const used = new Set<string>()
-  const inputs = fresh.inputs.map((input) => {
-    const description = prose.get(input.message)
-    if (description) {
-      used.add(input.message)
-    }
-    const branches = input.branches.map((b) => {
-      const d = prose.get(anchorOf(input, b))
-      if (d) {
-        used.add(anchorOf(input, b))
-      }
-      return d ? { sends: b.sends, sent: b.sent, refused: b.refused, description: d, cases: b.cases } : b
-    })
-    return { message: input.message, ...(description ? { description } : {}), fields: input.fields, branches }
-  })
-  const orphaned = [
-    ...kept,
-    ...[...prose.keys()].filter((a) => !used.has(a)).sort(byBytes).map((anchor) => ({ anchor, description: prose.get(anchor)! })),
-  ]
-  return { ...fresh, inputs, ...(orphaned.length > 0 ? { orphaned } : {}) }
-}
-
-export function read(file: string): Doc | undefined {
-  return existsSync(file) ? (YAML.parse(readFileSync(file, "utf8")) as Doc) : undefined
 }
 
 export function encode(doc: Doc): string {

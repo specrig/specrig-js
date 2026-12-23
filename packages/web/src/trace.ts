@@ -16,6 +16,12 @@ const input = "__specrigInput"
 
 type Armed = { at: number; due: number }
 
+// A problem type that is a link names no refusal.
+function refusal(status: number, body: unknown): string {
+  const type = (body as { type?: unknown } | null | undefined)?.type
+  return typeof type === "string" && type && !type.includes(":") ? `HTTP ${status} ${type}` : `HTTP ${status}`
+}
+
 // What the app sends after an action belongs to it until the next action or set-up:
 // a page answers a click later than the step that clicked returns, or puts it off.
 export class Trace {
@@ -34,6 +40,7 @@ export class Trace {
   private holding = new Set<object>()
   private loading = new Set<Frame>()
   private queued = new Map<object, () => void>()
+  private asked = new WeakMap<object, Traced>()
   private conducting = false
   private round = 0
   private timers = new Map<Frame, Map<number, Armed>>()
@@ -49,7 +56,10 @@ export class Trace {
     this.app = app
     context.on("request", (request) => this.started(request))
     context.on("requestfinished", (request) => this.finished(request))
-    context.on("requestfailed", (request) => this.finished(request))
+    context.on("requestfailed", (request) => {
+      this.abandoned(request)
+      this.finished(request)
+    })
     const listen = (page: Page) => page.on("framenavigated", (frame) => this.navigated(frame))
     context.pages().forEach(listen)
     context.on("page", listen)
@@ -124,6 +134,7 @@ export class Trace {
       if (request.frame() === frame) {
         this.pending.delete(request)
         this.holding.delete(request)
+        this.abandoned(request)
       }
     }
     this.timers.delete(frame)
@@ -166,8 +177,24 @@ export class Trace {
     }
   }
 
-  sent(route: string, body: unknown): void {
-    this.records.push({ seq: this.records.length, dir: "out", kind: "http", name: route, body, step: this.step, round: this.round })
+  sent(ticket: object, route: string, body: unknown): void {
+    const record: Traced = { seq: this.records.length, dir: "out", kind: "http", name: route, body, step: this.step, round: this.round }
+    this.records.push(record)
+    this.asked.set(ticket, record)
+  }
+
+  answered(ticket: object, status: number, body: unknown): void {
+    this.settled(ticket, status < 400 ? { answered: `HTTP ${status}` } : { error: refusal(status, body) })
+  }
+
+  abandoned(ticket: object): void {
+    this.settled(ticket, { error: "no answer" })
+  }
+
+  // The first word stands: a page may leave on the answer's status, and its request then fails for the unread body.
+  private settled(ticket: object, how: Pick<Traced, "answered" | "error">): void {
+    Object.assign(this.asked.get(ticket) ?? {}, how)
+    this.asked.delete(ticket)
   }
 
   // What the stand-ins are asked is answered once the pages are quiet, all of it at once: what
@@ -287,6 +314,10 @@ export class Trace {
 function timers({ binding, idle, input, short, placed }: { binding: string; idle: string; input: string; short: number; placed: boolean }): void {
   type Arm = (handler: TimerHandler, delay?: number, ...args: unknown[]) => number
   type Clear = (id?: number) => void
+  // A tab may keep its window for the next document, and the script runs in it again.
+  if (idle in window) {
+    return
+  }
   const scope = window as unknown as Record<string, unknown>
   const armed = new Set<number>()
   let telling = false

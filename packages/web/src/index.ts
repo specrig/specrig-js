@@ -1,3 +1,4 @@
+export { broken, brokenEnv } from "./break.js"
 export { type Answer, Backend, type Conversation, type Exchange, type Frame, type Query, type Received, type Socket } from "./backend.js"
 export {
   type BackendConfig,

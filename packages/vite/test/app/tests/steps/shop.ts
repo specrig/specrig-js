@@ -2,7 +2,7 @@ import { expect } from "@playwright/test"
 import { Given, Then, When } from "./bdd"
 
 Given("the shop sells {string} and {string}", async ({ edges }, first: string, second: string) => {
-  edges.api.reply("GET", "/items", 200, [{ name: first }, { name: second }])
+  edges.api.reply("GET", "/items", 200, [{ name: first, note: "new" }, { name: second }])
 })
 
 Given("the shop is slow to answer", async ({ edges }) => {

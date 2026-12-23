@@ -9,6 +9,7 @@ export default defineConfig({
     api: {
       origin: "https://api.shop.test",
       env: "VITE_API_URL",
+      contract: "docs/openapi.yaml",
     },
   },
   pages: {

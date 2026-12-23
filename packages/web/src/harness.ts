@@ -3,6 +3,7 @@ import path from "node:path"
 import { type BrowserContext, expect } from "@playwright/test"
 import { createBdd, test as base } from "playwright-bdd"
 import { Backend } from "./backend.js"
+import { Bare } from "./bare.js"
 import { type Config, fileOf, resolve, runtimeScript } from "./config.js"
 import { Contract } from "./contract.js"
 import { caseTitle } from "./flows.js"
@@ -98,12 +99,12 @@ export function harness<const C extends Config>(config: C) {
   const script = runtimeScript(config)
   const features = resolve(config, config.features ?? "tests/feature")
 
-  const stands = (): Stands => {
+  const stands = (bare?: Bare): Stands => {
     const trace = new Trace({ ignore: config.settle?.ignore })
     const byName = new Map(
       backends.map((b) => {
         const routes = routesOf.get(b.name)
-        return [b.name, new Backend(trace, b.check, routes && { name: b.name, routes })]
+        return [b.name, new Backend(trace, b.check, routes && { name: b.name, routes }, bare)]
       }),
     )
     const owner = (url: URL, method: string): Backend | "unserved" | undefined => {
@@ -128,15 +129,18 @@ export function harness<const C extends Config>(config: C) {
 
   // The first test of a run may wait for the build, which no test's own timeout is meant to cover.
   const starting = (config.server?.timeout ?? 30_000) + 10_000 + (config.server?.build ? 30 * 60_000 : 0)
-  type Fixtures = { edges: Edges<C>; specrigStands: Stands; specrigServer: AppServer | undefined }
+  type Fixtures = { edges: Edges<C>; specrigBare: Bare | undefined; specrigStands: Stands; specrigServer: AppServer | undefined }
   type WorkerFixtures = { specrigShared: Shared | undefined }
   const test = base.extend<Fixtures, WorkerFixtures>({
     // What a service worker fetches for the page, context.route never sees: it would reach past the stand-ins.
     serviceWorkers: async ({}, use) => {
       await use("block")
     },
-    specrigStands: async ({}, use) => {
-      await use(stands())
+    specrigBare: async ({}, use, testInfo) => {
+      await use(Bare.of(testInfo))
+    },
+    specrigStands: async ({ specrigBare }, use) => {
+      await use(stands(specrigBare))
     },
     specrigShared: [
       async ({}, use) => {
@@ -200,13 +204,14 @@ export function harness<const C extends Config>(config: C) {
       await use(specrigServer?.url ?? baseURL)
     },
     edges: [
-      async ({ context, baseURL, specrigStands, specrigServer }, use, testInfo) => {
+      async ({ specrigBare, context, baseURL, specrigStands, specrigServer }, use, testInfo) => {
         const { trace, outside, owner, byName } = specrigStands
         const edges = Object.fromEntries(byName) as Edges<C>
         Object.assign(edges, { visited: [], trace })
         const app = new URL(baseURL!).origin
 
         await trace.watch(context, app)
+        specrigBare?.watch(context, app)
         if (specrigServer) {
           mirror(context, specrigServer)
         }
@@ -275,6 +280,7 @@ export function harness<const C extends Config>(config: C) {
             body: JSON.stringify({ ...trace.scenario, records: trace.records }),
             contentType: "application/json",
           })
+          await specrigBare?.tell(context, trace.scenario)
         }
         expect(outside, "requests no backend of the harness config takes").toEqual([])
         for (const b of backends) {
@@ -289,7 +295,7 @@ export function harness<const C extends Config>(config: C) {
   })
 
   const { BeforeStep } = createBdd(test)
-  BeforeStep(async ({ $bddContext, edges }) => {
+  BeforeStep(async ({ $bddContext, context, edges, specrigBare }) => {
     const { titlePath: titles, config: playwright } = $bddContext.testInfo
     const file = path.resolve(path.dirname(playwright.configFile!), $bddContext.featureUri)
     edges.trace.scenario ??= {
@@ -300,6 +306,7 @@ export function harness<const C extends Config>(config: C) {
     if (type !== "Outcome") {
       await edges.trace.settle()
     }
+    await specrigBare?.look(context)
     edges.trace.act(type, $bddContext.step.title)
   })
 

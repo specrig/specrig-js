@@ -5,7 +5,7 @@ import { ticked } from "./agents.js"
 import { type Area, classes, type Layout, lookupMode, modes } from "./modes.js"
 
 export const layout = {
-  generated: ["tests/surface.yaml"],
+  generated: ["tests/surface.yaml", "tests/flows.yaml"],
   platform: ["harness.config.ts", "tests/internal/", "playwright.config.ts", "specrig.yaml", "AGENTS.md", "CLAUDE.md"],
   cases: ["tests/feature/**/*.feature"],
   tests: ["tests/"],
@@ -18,7 +18,6 @@ export const defaultAreas: Area[] = [
     modes: ["platform"],
     grant: ["redgreen"],
   },
-  { name: "flows", paths: ["tests/flows.yaml"], modes: ["spec", "redgreen", "platform"] },
   { name: "steps", paths: ["tests/steps/"], grant: ["platform"] },
 ]
 

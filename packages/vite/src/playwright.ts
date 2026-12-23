@@ -1,4 +1,4 @@
-import { buildEnv, checks as harnessChecks, type Config, coverage, resolve } from "@specrig/web"
+import { broken, brokenEnv, buildEnv, checks as harnessChecks, type Config, coverage, resolve } from "@specrig/web"
 import { expect, test } from "@playwright/test"
 import { envRead } from "./env.js"
 
@@ -24,8 +24,8 @@ export function webServer(config: Config) {
   return {
     command: `npm run build && npx vite preview --port ${port} --strictPort`,
     url: `http://localhost:${port}`,
-    env: buildEnv(config),
-    reuseExistingServer: true,
+    env: { ...brokenEnv(), ...buildEnv(config) },
+    reuseExistingServer: !broken(),
     timeout: 180_000,
   }
 }

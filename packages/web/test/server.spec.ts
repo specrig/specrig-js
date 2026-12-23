@@ -100,6 +100,17 @@ withPreload("a request of the server's held by a step waits for its release, and
   await expect(page.getByRole("listitem")).toHaveText(["Tea", "Coffee"])
 })
 
+withPreload("a request of the server's that is dropped fails in the server, sent once", async ({ page, edges }) => {
+  edges.api.drop("GET", "/items")
+  edges.trace.act("Action", "the visitor opens the shop")
+
+  const answer = await page.goto("/")
+  await edges.trace.settle()
+
+  expect([answer?.status(), await answer?.text()]).toEqual([500, "TypeError: fetch failed"])
+  expect(edges.trace.records.filter((r) => r.dir === "out").map((r) => [r.name, r.error])).toEqual([["GET /items", "no answer"]])
+})
+
 withPreload("a page the server renders settles once the server has its answers", async ({ page, edges }) => {
   edges.api.reply("GET", "/items", 200, tea)
   edges.trace.act("Action", "the visitor opens the shop")

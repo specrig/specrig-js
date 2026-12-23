@@ -136,6 +136,7 @@ Then("they see {string} and {string}", async ({ page }, first: string, second: s
 | `edges.<backend>.replyWith(method, path, answer, headers?)` | the answer worked out from each request: `answer` takes what `requests` returns one of and gives `[status, body]`; a reply naming no query, checked as the others |
 | `edges.<backend>.hold(method, path, query?)` | the requests the query takes wait until a step releases them; the hold naming the most of the query takes a request |
 | `edges.<backend>.release(method, path, query?)` | answers what that hold kept waiting with what the backend answers by then, and what comes after it at once |
+| `edges.<backend>.drop(method, path, query?)` | the requests the query takes reach the backend and the connection breaks with no answer, as on a phone in a lift: `requests` has them, the app's `fetch` rejects, and the record says `no answer`; a reply declared for the same query afterwards mends it |
 | `edges.<backend>.requests(method, path)` | what reached the backend, with query, body and `from`: `server` for what the app's server sent, `page` for what the page did |
 | `edges.<backend>.socket(path, { open?, message? })` | the backend's side of a socket the page opens to it: the frames it says once the socket is open, and the frames it answers each frame with |
 | `edges.<backend>.push(path, frame)` | a frame the backend sends to every socket the page has open on the path, once one is |
@@ -351,7 +352,8 @@ Both are specrig's format and say so first — `specrig: surface/1`,
 beside its backends' records. Each is rewritten by
 what has its source, and nothing compares it on the way: a project that rewrites
 them in CI and then runs `git diff --exit-code` sees a record that fell behind as
-a diff.
+a diff. [What else is worth running there](https://github.com/specrig/specrig-go#in-ci)
+is the same for every stack.
 
 **`tests/surface.yaml`** lists the requests the code can send, by the client that
 sends them; `specrig surface` writes it. It is read from the
@@ -376,9 +378,7 @@ harness waits for what the page has yet to send: the requests in flight, every
 timer of up to a second the page arms within a second of the step — a debounce, a
 retry, through the test's clock too — and the work the page has queued, such as a
 render; then 50 ms with nothing more. Every whole run rewrites it, a failing one
-included; a run narrowed to some cases writes nothing. Only the `description`
-fields are written by hand: they survive a rewrite, and one whose step is gone
-moves to `orphaned`, comes back with its step, and fails the run meanwhile.
+included; a run narrowed to some cases writes nothing.
 
 A library's own timers — a ripple, a lazy-loaded image, a size poll — send nothing,
 yet the harness waits them out after every step. `settle: { ignore: ["vuetify",
@@ -416,7 +416,7 @@ hold. A path takes the first class that names it:
 | class | paths | open in |
 |---|---|---|
 | the humans' | `CONTRIBUTING.md` | no mode |
-| generated | `specrig.md`, `specrig/`, `tests/surface.yaml` | no mode |
+| generated | `specrig.md`, `specrig/`, `tests/rules.md`, `tests/surface.yaml`, `tests/flows.yaml` | no mode |
 | platform | `harness.config.ts`, `tests/internal/`, `playwright.config.ts`, `specrig.yaml`, `AGENTS.md`, `CLAUDE.md` | platform |
 | cases | `tests/cells/`, `tests/feature/**/*.feature` | spec, auto |
 | tests | the rest of `tests/` | redgreen, auto |
@@ -428,7 +428,6 @@ the class table; one without follows it, and its grant only adds:
 | area | paths | open in | granted in |
 |---|---|---|---|
 | deps | `package.json` and the lockfile: `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml` with `pnpm-workspace.yaml`, `yarn.lock`, `bun.lock`, `bun.lockb` | platform | redgreen |
-| flows | `tests/flows.yaml` | spec, redgreen, platform | — |
 | steps | `tests/steps/` | as the table says | platform |
 
 `specrig.yaml` replaces a default by naming it, and adds its own — a monorepo's
@@ -464,16 +463,17 @@ itself.
 ### The model of a feature
 
 Before the cases, spec mode writes the model of the feature to `tests/cells/`,
-one file a feature, committed with the cases: what the feature touches, and an
-answer to each of its cells — a case, another cell, a fact, out of scope, or a
+one file a feature, committed with the cases: the rules it keeps, what it touches, and
+an answer to each of its cells — a case, another cell, a fact, out of scope, or a
 question for the owner. `specrig-cells`, released with
 [specrig-go](https://github.com/specrig/specrig-go/releases) for macOS, Linux and
-Windows with `checksums.txt`, adds the cells of what the feature touches from
-`tests/surface.yaml` and fails while a cell has no answer, a case it names does not
-exist, an `as` names nothing, an `out` does not say whose it is or a question is
-open; with no file named it checks every model of the app,
-as the protocol's [cells.md](https://github.com/specrig/protocol/blob/main/cells.md)
-says:
+Windows with `checksums.txt`, adds the cells of what the feature touches: of each page,
+opened by its link or with the session over, and of each request, still on its way,
+pressed again before the answer or answered after a later one. It fails while a cell has
+no answer, a case it names does not exist, an `as` names nothing, an `out` does not say
+whose it is, no page or no rule is written or a question is open; with no file named it
+checks every model of the app, as the protocol's
+[cells.md](https://github.com/specrig/protocol/blob/main/cells.md) says:
 
 ```bash
 curl -fsSLO https://github.com/specrig/specrig-go/releases/latest/download/specrig-cells-linux-amd64
@@ -493,6 +493,44 @@ directory:
 ```bash
 specrig-cells .
 ```
+
+Where the neighbours are in the same repository, `specrig-cells --system <root> .`
+also asks about each refusal their cases and the app's disagree on.
+
+```bash
+specrig-cells --breaks --since main --first "npx playwright test -x refunds.feature" \
+  . -- npx playwright test -x
+```
+
+asks what the cases check: it makes each condition the branch changed always true and always
+false and names those no case noticed. Each break runs on the feature's own cases, the command
+of `--first`, and on the whole suite only where they stay green; one a case noticed is not run
+again while the function around it and the tests' lines stand. Without `--since` it
+breaks the code the models name. The files stay as they are and the app is not copied:
+the build is given the broken text as it loads the file, by Vite, Rollup or Rolldown, and so
+is a server Node runs from its own modules, on Node 22.15 or later. A build by anything else,
+as Next's, and a server on Bun are named as not tried.
+`specrig-cells --swap <file>=<other> . -- npx playwright test` runs the suite once on a break of your
+own.
+
+```bash
+specrig-cells --bare . -- npx playwright test
+```
+
+asks what the page does without a field its backend need not send. It runs the suite as it is
+and then a few times more with one field gone from the answers of each case: one the
+contract does not require left out, one it lets be null made so. It names the field where the
+page throws, shows `undefined` or `NaN`, or asks for `/orders/undefined`, and not where a case
+only misses the value it asserts. A backend with no `contract` in `harness.config.ts` is left
+out, and so are its sockets.
+
+```bash
+specrig-cells --rules tests/rules.md .
+```
+
+writes one page from the models and the cases: the rules of every feature, what the
+owner decided, the open questions, and the answers to one kind of cell side by side.
+It is what a reviewer reads first, as a diff, and no mode opens it.
 
 ## The protocol
 

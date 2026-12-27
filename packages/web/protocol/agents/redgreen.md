@@ -43,10 +43,10 @@ reason. Say at hand-over that you did, and name there an implementation no case 
 file by file, which case failed on it. Then ask it of the conditions, once the suite is
 green: `specrig-cells --breaks --since <the target branch> --first "<the feature's cases>"
 . -- <the whole suite>`, both stopping at a failure, makes each one in the diff always true
-and always false and names those no case noticed. Such a condition, like a file with no
-answer, does more than was approved, lacks its case, or changes nothing anyone outside can
-see. Take the first out, and stop and ask about the others, or about the time where breaks
-are left.
+and always false and names those no case noticed, as cells for the model, which stays closed
+to you here. Such a condition, like a file with no answer, does more than was approved, lacks
+its case, or changes nothing anyone outside can see. Take the first out, and stop and ask about
+the others, or about the time where breaks are left.
 
 **An app is asked what it does without a field its backends need not send,** where the diff
 changes what it calls or shows: `specrig-cells --bare . -- <the whole suite>`, which must not

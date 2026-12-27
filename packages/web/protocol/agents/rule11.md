@@ -37,6 +37,11 @@ needs. Being asked for one step is not being asked for the next, and an answer t
 question — "add it", "do B" — settles a row, not the step: the human leaves a step by
 switching the mode.
 
+**What was not done is said until it is.** Every report on the feature names each part of the
+cycle that was skipped or put off, a reader or a run of the tool included, until it is done or
+the human says it will not be. "No open questions" stands beside the count of rules nobody has
+agreed to, as `specrig-cells` ends with it.
+
 ### Which find comes first
 
 Defects, gaps and questions are listed by how one gets there, not by the loss alone. Say of

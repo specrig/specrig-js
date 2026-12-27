@@ -71,9 +71,15 @@ Every cell is answered, by one of:
 - **case** — the case that pins it, by its file and title;
 - **as** — another cell or case whose answer holds here, named;
 - **fact** — what makes the cell impossible, or a break no difference to anyone outside,
-  quoted from the contract, the code or the platform; with none quoted it is a question;
+  quoted from the contract, the code or the platform as they are today; with none quoted it
+  is a question;
 - **out** — the owner's decision that it is out of scope, and whose it is;
 - **question** — for the owner, until they answer.
+
+**What a neighbour does not do yet is no fact.** An answer that holds only once it does is the
+owner's to give, with its `whose`, and says so: `awaits: "<service>: <what it has to do>"`. Hand
+over what is awaited as a list for each neighbour. Once a neighbour does it, quote what it does
+and take the `awaits` out.
 
 The model is whole and the cases stay the minimum: most cells are answered by `as` or a
 fact.
@@ -98,17 +104,28 @@ to the owner in one message, before the cases**, in the order "Which find comes 
 on with both open, for the hand-over. A rule the owner agrees to gets its `whose`; one they
 pass over gets none, and one reworded since loses it.
 
-A question says what happened, who did what to get there, what goes wrong and for whom, and
-the possible answers with what follows from each, or that they are equal. Say whether you
-have a recommendation, not which, in the cell too: the owner answers first, and where yours
-differs you give it then, with the reason. An answer turns the cell into a case, an `out` or
-a fact, with whose it is in the cell's `whose`.
+**Assent covers the message it answers.** "The rest is fine" is said of that message, not of
+what stands open in another or was never shown. `whose` goes where the owner's words reach, and
+what is signed says no more than they did: what you add to it is asked.
+
+A question has a title, a description and a recommendation, each on its own. The description
+says in plain words what happened, who did what to get there, what goes wrong and for whom,
+and the possible answers with what follows from each. The recommendation names one of them
+with the reason, or says that they are equal. It stands in the cell too, and it is not an
+answer: the cell stays a question until the owner gives one. Theirs turns it into a case, an
+`out` or a fact, with whose it is in the cell's `whose`.
+
+**A question has a path.** Look for it before asking: through the pages, the callers, the
+timers, what fails between them and a request sent past them, step by step until it happens.
+Where something stands in the way of every one, the cell is a `fact` and that is quoted.
 
 **One question gets one answer across features.** `specrig-cells --rules tests/rules.md .`
 writes the page of rules, with the answers to one kind of cell side by side; a project may
 keep one page of all its services instead. Read it before asking: a question another feature
 has an answer to names that answer, and two answers that go different ways, with no rule
-saying why, are a question themselves.
+saying why, are a question themselves. Look too where the feature is being changed beside you,
+in the open branches and merge requests that touch it: an answer given there is named with
+where it stands, as not merged yet, and is not asked again.
 
 ### Writing the cases
 
